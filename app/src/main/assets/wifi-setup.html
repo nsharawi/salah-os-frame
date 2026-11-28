@@ -93,7 +93,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
   'use strict';
   var AR = {
     'Choose your Wi-Fi': 'اختر شبكة الواي فاي',
-    'Pick the network this frame should use. It only has to be done once.': 'اختر الشبكة التي سيستخدمها الإطار. تُجرى هذه الخطوة مرة واحدة فقط.',
+    'Pick the network this device should use. It only has to be done once.': 'اختر الشبكة التي سيستخدمها الجهاز. تُجرى هذه الخطوة مرة واحدة فقط.',
     'Looking for networks…': 'جارٍ البحث عن الشبكات…',
     'No networks found.': 'لم يتم العثور على شبكات.',
     'Search again': 'ابحث مرة أخرى',
@@ -106,7 +106,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
     'Back': 'رجوع',
     'Joining…': 'جارٍ الاتصال…',
     'Connected': 'تم الاتصال',
-    'Your frame is online. Salah OS is starting now.': 'الإطار متصل الآن. يبدأ تشغيل سلاة أو إس الآن.',
+    'Your device is online. Salah OS is starting now.': 'الجهاز متصل الآن. يبدأ تشغيل سلاة أو إس الآن.',
     'You can put your phone back on your own Wi-Fi.': 'يمكنك إعادة هاتفك إلى شبكتك المعتادة.',
     'That did not work': 'لم ينجح الاتصال',
     'Check the password and try again.': 'تحقق من كلمة المرور وحاول مرة أخرى.',
@@ -114,20 +114,20 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
     'Open': 'مفتوحة',
     'Enter the code': 'أدخل الرمز',
     'Enter the verification code': 'أدخل رمز التحقق',
-    'Shown on the frame\u2019s screen now.': 'يظهر الآن على شاشة الإطار.',
-    'Next: choose your home Wi-Fi to connect your frame': 'التالي: اختر شبكة الواي فاي المنزلية لتوصيل إطارك',
+    'Shown on the device\u2019s screen now.': 'يظهر الآن على شاشة الجهاز.',
+    'Next: choose your home Wi-Fi to connect your device': 'التالي: اختر شبكة الواي فاي المنزلية لتوصيل جهازك',
     'That code did not match.': 'الرمز غير صحيح.',
     'Tries left:': 'المحاولات المتبقية:',
-    'Too many tries. Restart the frame to try again.': 'عدد المحاولات كبير. أعد تشغيل الإطار للمحاولة من جديد.',
-    'Your frame is online': 'إطارك متصل بالإنترنت', 'Now choose your masjid and how the frame looks and sounds.': 'اختر الآن مسجدك وشكل الإطار وصوته.', 'About 2 minutes. Keep this page open.': 'دقيقتان تقريبًا. أبقِ هذه الصفحة مفتوحة.', 'Continue': 'متابعة',
+    'Too many tries. Restart the device to try again.': 'عدد المحاولات كبير. أعد تشغيل الجهاز للمحاولة من جديد.',
+    'Your device is online': 'جهازك متصل بالإنترنت', 'Now choose your masjid and how the device looks and sounds.': 'اختر الآن مسجدك وشكل الجهاز وصوته.', 'About 2 minutes. Keep this page open.': 'دقيقتان تقريبًا. أبقِ هذه الصفحة مفتوحة.', 'Continue': 'متابعة',
     'Finish setup on this phone': 'أكمل الإعداد من هذا الهاتف',
-    'Finish on your phone: point your camera at the code on the frame.':
-      'أكمل الإعداد من هاتفك: وجّه الكاميرا إلى الرمز الظاهر على الإطار.',
+    'Finish on your phone: point your camera at the code on the device.':
+      'أكمل الإعداد من هاتفك: وجّه الكاميرا إلى الرمز الظاهر على الجهاز.',
     'Put your phone back on your own Wi-Fi first, then tap the button.':
       'أعد هاتفك إلى شبكتك أولًا، ثم اضغط الزر.',
     'Networks': 'الشبكات',
-    'The frame could not be reached. Make sure your phone is still on the frame’s Wi-Fi.':
-      'تعذّر الوصول إلى الإطار. تأكد من بقاء هاتفك متصلًا بشبكة الإطار.'
+    'The device could not be reached. Make sure your phone is still on the device’s Wi-Fi.':
+      'تعذّر الوصول إلى الجهاز. تأكد من بقاء هاتفك متصلًا بشبكة الجهاز.'
   };
   /* The buyer answered this on the frame before any of this began; the frame fills it in when
      it serves the page. The phone's own setting is only a fallback for a page opened by hand. */
@@ -304,7 +304,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
       if (d && d.ok) { note = ''; scan(); return; }
       /* Wrong: the boxes are emptied and the caret put back at the first, so the next try starts
          where a try starts rather than wherever the last figure landed. */
-      if (d && d.locked) note = t('Too many tries. Restart the frame to try again.');
+      if (d && d.locked) note = t('Too many tries. Restart the device to try again.');
       else if (d && typeof d.left === 'number')
         note = t('That code did not match.') + ' ' + t('Tries left:') + ' ' + d.left;
       else note = t('That code did not match.');
@@ -315,19 +315,19 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
   function draw() {
     var h = '';
     if (phase === 'scan') {
-      h = '<h1>' + esc(t('Choose your Wi-Fi')) + '</h1><p class="sub">' + esc(t('Pick the network this frame should use. It only has to be done once.')) + '</p>'
+      h = '<h1>' + esc(t('Choose your Wi-Fi')) + '</h1><p class="sub">' + esc(t('Pick the network this device should use. It only has to be done once.')) + '</p>'
         + '<p class="note"><span class="spin"></span>' + esc(t('Looking for networks…')) + '</p>';
     } else if (phase === 'code') {
       h = '<h1>' + esc(t('Enter the verification code')) + '</h1>'
-        + '<p class="sub">' + esc(t('Shown on the frame\u2019s screen now.')) + '</p>'
+        + '<p class="sub">' + esc(t('Shown on the device\u2019s screen now.')) + '</p>'
         + (note ? '<p class="note bad">' + esc(note) + '</p>' : '')
         /* No button. The sixth figure is the enter - there is nothing left to decide once it
            is in, and a button there only asks somebody to confirm what they have just done.
            The keyboard's own Enter still works; it simply is not drawn. */
         + '<div class="pins" id="pins">' + pinBoxes() + '</div>'
-        + '<p class="sub">' + esc(t('Next: choose your home Wi-Fi to connect your frame')) + '</p>';
+        + '<p class="sub">' + esc(t('Next: choose your home Wi-Fi to connect your device')) + '</p>';
     } else if (phase === 'list') {
-      h = '<h1>' + esc(t('Choose your Wi-Fi')) + '</h1><p class="sub">' + esc(t('Pick the network this frame should use. It only has to be done once.')) + '</p>';
+      h = '<h1>' + esc(t('Choose your Wi-Fi')) + '</h1><p class="sub">' + esc(t('Pick the network this device should use. It only has to be done once.')) + '</p>';
       if (!nets.length) h += '<p class="note">' + esc(t('No networks found.')) + '</p>';
       else h += '<div class="cap">' + esc(t('Networks')) + '</div>';
       h += '<div class="card">';
@@ -366,13 +366,13 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
          as a code to scan. If this page does turn out to reach the internet - opened by hand in a
          real browser, or an iPhone sheet that is not bound - the button appears in its place. */
       h = '<div class="big"><div class="tick"><svg viewBox="0 0 24 24" aria-hidden="true">'
-        + '<path d="M5 12.5l5 5L19 8"/></svg></div><h1>' + esc(t('Your frame is online')) + '</h1>'
-        + '<p class="sub">' + esc(t('Now choose your masjid and how the frame looks and sounds.')) + '</p>';
+        + '<path d="M5 12.5l5 5L19 8"/></svg></div><h1>' + esc(t('Your device is online')) + '</h1>'
+        + '<p class="sub">' + esc(t('Now choose your masjid and how the device looks and sounds.')) + '</p>';
       /* The frame keeps its hotspot up and passes its connection through, so the same page carries on. */
       if (go && netOk) h += '<p class="note">' + esc(t('About 2 minutes. Keep this page open.')) + '</p><div class="row"><a class="btn" href="' + esc(go) + '">'
         + esc(t('Continue')) + '</a></div></div>';
       else if (go) h += '<p class="note">'
-        + esc(t('Finish on your phone: point your camera at the code on the frame.')) + '</p></div>';
+        + esc(t('Finish on your phone: point your camera at the code on the device.')) + '</p></div>';
       else h += '<p class="note">' + esc(t('You can put your phone back on your own Wi-Fi.')) + '</p></div>';
       reach();
     } else if (phase === 'failed') {
@@ -380,7 +380,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
         + '<div class="row"><button class="btn" id="again2" type="button">' + esc(t('Try again')) + '</button></div>';
     } else if (phase === 'lost') {
       h = '<h1>' + esc(t('That did not work')) + '</h1>'
-        + '<p class="sub bad">' + esc(t('The frame could not be reached. Make sure your phone is still on the frame’s Wi-Fi.')) + '</p>'
+        + '<p class="sub bad">' + esc(t('The device could not be reached. Make sure your phone is still on the device’s Wi-Fi.')) + '</p>'
         + '<div class="row"><button class="btn" id="again2" type="button">' + esc(t('Try again')) + '</button></div>';
     }
     app.innerHTML = h;

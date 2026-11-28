@@ -79,11 +79,11 @@ header h1{margin:0;flex:1;font-size:36px;line-height:44px;font-weight:400}
    </div>
    <div class="grp">
     <button class="row tap" id="usb" type="button" role="switch" aria-checked="false" hidden><div class="tx"><b>USB debugging</b><span class="s">For the bench PC. Off when shipped.</span></div><span class="sw" id="usbsw"><i></i></span></button>
-    <button class="row tap" id="restart" type="button"><div class="tx"><b>Restart Salah OS</b><span class="s">Starts the app again; the frame stays on</span></div><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
+    <button class="row tap" id="restart" type="button"><div class="tx"><b>Restart Salah OS</b><span class="s">Starts the app again; the device stays on</span></div><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
    </div>
    <div class="warn" id="note" role="status" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17v.5"/></svg><span id="notet"></span></div>
   </div>
-  <div class="col"><div class="apps" id="apps" aria-label="Apps on this frame"></div></div>
+  <div class="col"><div class="apps" id="apps" aria-label="Apps on this device"></div></div>
  </div>
 </div>
 <script>
@@ -111,13 +111,13 @@ function idle(mins){clearTimeout(idleT);idleT=setTimeout(function(){T.lock()},mi
 function grid(){$('pin').hidden=true;$('grid').hidden=false;var I={};try{I=JSON.parse(T.info())}catch(e){}
  $('serial').textContent=I.serial||'No serial yet';$('ver').textContent=I.version||'';$('idle').textContent='After '+(I.idleMinutes||10)+' minutes with no touch';
  var n=[];if(I.control===false)n.push('The control channel is not working, so Back and Recent apps will not respond. Home and Lock still work.');
- if(I.overlay===false&&I.control===false)n.push('The navigation bar cannot be shown over other apps. Restart the frame to return here.');
+ if(I.overlay===false&&I.control===false)n.push('The navigation bar cannot be shown over other apps. Restart the device to return here.');
  $('note').hidden=!n.length;$('notet').textContent=n.join(' ');
  /* Service mode is offered only where it can work: on a frame that Salah OS owns. */
  $('usb').hidden=!(I.owner&&T.setUsbDebug);usb(!!I.usbDebug);
  var A=[];try{A=JSON.parse(T.apps())}catch(e){}
  A.sort(function(a,b){return a.label.localeCompare(b.label)});
- $('apps').innerHTML=A.map(function(a,i){return '<button type="button" class="app" data-i="'+i+'">'+(a.icon?'<img alt="" src="'+a.icon+'">':'<span class="ph">'+esc(a.label.charAt(0))+'</span>')+'<span>'+esc(a.label)+'</span></button>'}).join('')||'<p class="none">No other apps on this frame.</p>';
+ $('apps').innerHTML=A.map(function(a,i){return '<button type="button" class="app" data-i="'+i+'">'+(a.icon?'<img alt="" src="'+a.icon+'">':'<span class="ph">'+esc(a.label.charAt(0))+'</span>')+'<span>'+esc(a.label)+'</span></button>'}).join('')||'<p class="none">No other apps on this device.</p>';
  $('apps').onclick=function(e){var b=e.target.closest('.app');if(b){var a=A[Number(b.dataset.i)];T.launch(a.pkg,a.cls)}};
  try{if(T.showBar)T.showBar()}catch(e){}
  var m=I.idleMinutes||10;idle(m);document.addEventListener('pointerdown',function(){idle(m)},true)}
@@ -126,5 +126,5 @@ $('usb').onclick=function(){var r=String(T.setUsbDebug(!$('usb').dataset.on));if
 
 $('restart').onclick=function(){T.restartApp()};
 pad();
-if(T.isUnlocked())grid();else{var st=String(T.pinState());if(st.indexOf('locked:')===0)locked(Number(st.slice(7)));else if(st==='none')msg('No PIN is set on this frame yet. Enter any 6 digits.')}
+if(T.isUnlocked())grid();else{var st=String(T.pinState());if(st.indexOf('locked:')===0)locked(Number(st.slice(7)));else if(st==='none')msg('No PIN is set on this device yet. Enter any 6 digits.')}
 </script></body></html>

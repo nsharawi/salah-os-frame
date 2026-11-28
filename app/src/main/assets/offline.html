@@ -299,7 +299,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Open the setup page': 'افتح صفحة الإعداد',
     'Opens automatically on iPhone, or tap the Wi-Fi notification on Android': 'تفتح تلقائيًا على iPhone، أو اضغط على إشعار Wi-Fi على Android',
     'Waiting for your phone': 'بانتظار هاتفك',
-    'Choose Wi-Fi on this frame': 'اختر الواي فاي على هذا الإطار',
+    'Choose Wi-Fi on this device': 'اختر الواي فاي على هذا الجهاز',
     'Authenticate the connection with your phone': 'وثّق الاتصال من هاتفك',
     'Verification code': 'رمز التحقق',
     'Looking for networks…': 'جارٍ البحث عن الشبكات…',
@@ -329,7 +329,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Could not connect to this network.': 'تعذّر الاتصال بهذه الشبكة.',
     'This kind of network is not supported.': 'هذا النوع من الشبكات غير مدعوم.',
     'Start setup again?': 'بدء الإعداد من جديد؟',
-    'The language and Wi-Fi on this frame will be cleared.': 'ستُمسح اللغة وإعدادات الواي فاي من هذا الإطار.',
+    'The language and Wi-Fi on this device will be cleared.': 'ستُمسح اللغة وإعدادات الواي فاي من هذا الجهاز.',
     'Cancel': 'إلغاء',
     'Start over': 'البدء من جديد',
     'Back': 'رجوع',
@@ -399,7 +399,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     /* A frame that runs its own Wi-Fi shows its own list: nothing to scan, no phone to find. The
        phone hand-off below is for a frame that cannot. */
     try { OWNED = !!(F && F.wifiOwned && F.wifiOwned()); } catch (e) { }
-    id('hwifi').textContent = t('Choose Wi-Fi on this frame');
+    id('hwifi').textContent = t('Choose Wi-Fi on this device');
     id('hwifi').onclick = ownList;
     id('hover').textContent = t('Start over');
     id('hover').onclick = function () { id('dlg').hidden = false; };
@@ -465,7 +465,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
   /* ---- starting over: one question, then the frame is as it came out of the box ---- */
   function startOverReady() {
     id('dt').textContent = t('Start setup again?');
-    id('db').textContent = t('The language and Wi-Fi on this frame will be cleared.');
+    id('db').textContent = t('The language and Wi-Fi on this device will be cleared.');
     id('dno').textContent = t('Cancel');
     id('dyes').textContent = t('Start over');
     ['nb', 'pb', 'hb'].forEach(function (b) { id(b).setAttribute('aria-label', t('Back')); });

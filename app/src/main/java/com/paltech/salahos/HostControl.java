@@ -801,6 +801,7 @@ public class HostControl {
             o.put("client", dhcp != null && dhcp.served());
             o.put("asked", server != null && server.sawPage());
             o.put("unlocked", server != null && server.unlockedAny());
+            o.put("noweb", server != null && server.noWeb());
         } catch (Throwable ignored) { }
         return o.toString();
     }

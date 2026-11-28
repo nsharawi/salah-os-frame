@@ -307,6 +307,8 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Enter this code': 'أدخل هذا الرمز',
     'On your phone, to finish setting up': 'في هاتفك، لإكمال الإعداد',
     'Phone connected': 'تم اتصال الهاتف',
+    'Code verified': 'تم التحقق من الرمز',
+    'Now choose your home Wi-Fi on your phone.': 'اختر الآن شبكة Wi-Fi المنزلية من هاتفك.',
     'Opening setup on your phone…': 'جارٍ فتح صفحة الإعداد في هاتفك…',
     'Tap the sign-in notice on your phone to carry on.':
       'اضغط على إشعار تسجيل الدخول في هاتفك للمتابعة.',
@@ -681,6 +683,9 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       return;
     }
 
+    /* The code has been typed in and checked: the device says so, and what comes next on the phone
+       (choosing the home Wi-Fi), instead of going back to waiting. */
+    if (d.phase === 'ready' && d.unlocked && !busy) { stage('Code verified', t('Now choose your home Wi-Fi on your phone.'), true); return; }
     if (d.state === 'joining') { stage('Connecting to', d.joining || '', false, true); return; }
     if (d.state === 'connected') { stage('Connected', t('Salah OS is starting.'), true); return; }
     if (d.state === 'failed') { stage('Phone connected', t('That did not work. Try again on your phone.'), false); return; }

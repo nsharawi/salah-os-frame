@@ -180,6 +180,8 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
     };
     reachT = setInterval(ping, 4000);
     ping();
+    /* Still no internet after 10 seconds: tell the device, so it shows its code at once for this phone to scan */
+    setTimeout(function () { if (!netOk && phase === 'done') post('/noweb', '', function () {}); }, 10000);
   }
 
   function scan() {

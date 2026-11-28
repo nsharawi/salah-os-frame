@@ -69,6 +69,10 @@ final class HotspotServer {
     boolean unlockedAny() { return !unlocked.isEmpty(); }
     private volatile boolean sawPage = false;
     boolean sawPage() { return sawPage; }
+    /* The phone's page found it cannot reach the internet through this device, so it cannot carry
+       on by itself: the setup page on the device shows its code at once for the phone to scan. */
+    private volatile boolean noWeb = false;
+    boolean noWeb() { return noWeb; }
     private volatile int wrongTries = 0;
     private static final int MAX_TRIES = 10;
 
@@ -223,6 +227,7 @@ final class HotspotServer {
         if ("/networks".equals(path)) { send(out, 200, "application/json", networks()); return; }
         if ("/state".equals(path))    { send(out, 200, "application/json", stateJson()); return; }
         if ("/join".equals(path) && "POST".equals(method)) { send(out, 200, "application/json", join(body)); return; }
+        if ("/noweb".equals(path) && "POST".equals(method) && allowed) { noWeb = true; host.note("noweb", "the phone cannot reach the internet through the device"); send(out, 200, "application/json", "{}"); return; }
         if ("/".equals(path) || "/index.html".equals(path)) {
             sawPage = true;    /* the phone is looking at the page it will type the code into */
             sendAsset(out, "wifi-setup.html");

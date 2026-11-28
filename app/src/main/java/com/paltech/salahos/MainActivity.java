@@ -86,7 +86,9 @@ public class MainActivity extends Activity {
       ring on black), so the screen never just goes dark. Drawn by the app itself so it shows whatever
       the page is doing. Language as the frame was set up.
     */
-    static final int RESTART = 0, POWER_OFF = 1, RESET = 2;
+    static final int RESTART = 0, POWER_OFF = 1, RESET = 2, UPDATE = 3;
+    /* set when this start is the one right after an update: the frame shows "System updating…" and restarts, without the page */
+    private boolean afterUpdate;
     void showRestarting(final int kind) {
         /* read now: a reset clears the saved language a moment later */
         final boolean ar = "ar".equals(getSharedPreferences("frame", MODE_PRIVATE).getString("ui_lang", ""));
@@ -100,8 +102,8 @@ public class MainActivity extends Activity {
                     col.setBackgroundColor(Color.BLACK);
                     col.setClickable(true);   /* nothing behind it takes a touch now */
                     android.widget.TextView tv = new android.widget.TextView(MainActivity.this);
-                    String[] en = { "Restarting…", "Powering off…", "Resetting…" };
-                    String[] arT = { "جارٍ إعادة التشغيل…", "جارٍ إيقاف التشغيل…", "جارٍ إعادة الضبط…" };
+                    String[] en = { "Restarting…", "Powering off…", "Resetting…", "System updating…" };
+                    String[] arT = { "جارٍ إعادة التشغيل…", "جارٍ إيقاف التشغيل…", "جارٍ إعادة الضبط…", "جارٍ تحديث النظام…" };
                     tv.setText((ar ? arT : en)[kind]);
                     tv.setTextColor(Color.WHITE);
                     tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 36);
@@ -214,7 +216,7 @@ public class MainActivity extends Activity {
                    does after a system update, so the new version starts on a clean frame. Storage is
                    written first; the restart comes once that is done. */
                 if (had != 0) {
-                    showRestarting(RESTART);
+                    afterUpdate = true;   /* "System updating…" goes up as soon as the window exists, below */
                     if (FrameWifi.isOwner(this)) {
                         HostControl.shellAsync(this, "sync");
                         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
@@ -272,6 +274,9 @@ public class MainActivity extends Activity {
         web.setAlpha(0f);
 
         setContentView(root);
+        /* Right after an update the frame restarts in a few seconds: one "System updating…" screen
+           from the install to the restart, never a glimpse of the main screen in between. */
+        if (afterUpdate) { showRestarting(UPDATE); return; }
         /* A frame that is not on a network yet would otherwise spend the first seconds of its life
            waiting for a name lookup to fail before it could show the one page it already has. The
            wizard is a file in this app, so when there is no network it goes up at once and the

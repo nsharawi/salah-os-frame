@@ -471,6 +471,11 @@ public class HostControl {
         if (!hex.toString().equalsIgnoreCase(sha)) { f.delete(); updMsg = "error: checksum"; return; }
         /* The owner may install without anyone being asked, which is what an appliance updating
            itself needs. Android starts the home app again by itself once it has been replaced. */
+        /* "System updating…" from here to the restart that follows the update (MainActivity shows it
+           again on the start after the install). If the install fails, the screen comes back. */
+        act.showRestarting(MainActivity.UPDATE);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() { act.hideRestarting(); } }, 180000);
         if (FrameWifi.isOwner(act)) {
             PackageInstaller pi = act.getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);

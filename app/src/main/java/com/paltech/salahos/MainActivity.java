@@ -257,6 +257,7 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         WebView.setWebContentsDebuggingEnabled(true);
         host = new HostControl(this);
+        host.firstVolume();
         host.applySaved();
         tech = new Tech(this);
         selfTest = new SelfTest(this);

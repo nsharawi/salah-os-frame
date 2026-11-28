@@ -136,6 +136,14 @@ public class HostControl {
         });
     }
 
+    /* A new or reset device starts at full volume: the adhan is meant to be heard across the home.
+       Once only; after that the volume is whatever the owner sets (a factory reset clears the flag). */
+    void firstVolume() {
+        if (prefs.getBoolean("vol_done", false)) return;
+        try { applyVolume(100); } catch (Throwable ignored) { }
+        prefs.edit().putBoolean("vol_done", true).apply();
+    }
+
     private void applyVolume(int pct) {
         AudioManager am = audio();
         int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);

@@ -972,7 +972,10 @@ public class HostControl {
         try {
             String out = outShell(
                 "echo 1 > /proc/sys/net/ipv4/ip_forward 2>&1; "
-              + "UP=$(ip route show table all 2>/dev/null | grep '^default' | grep -v 'dev " + apIface + " ' | head -1); "
+              /* the house Wi-Fi's own route (one with a gateway): not the hotspot, and not Android's
+                 dummy0, a black hole whose default route used to be picked first, so the phone's
+                 traffic went nowhere and its setup page could never reach the internet */
+              + "UP=$(ip route show table all 2>/dev/null | grep '^default via ' | grep -v 'dev " + apIface + " ' | grep -v 'dev dummy' | grep -v 'dev lo ' | head -1); "
               + "DEV=$(echo \"$UP\" | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'); "
               + "TB=$(echo \"$UP\" | sed -n 's/.* table \\([^ ]*\\).*/\\1/p'); "
               + "[ -z \"$TB\" ] && TB=main; "

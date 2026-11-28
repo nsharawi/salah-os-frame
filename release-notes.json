@@ -1,5 +1,6 @@
 {
  "en": [
+  "During phone setup, your phone gets the internet through the device again, so the setup page carries on by itself.",
   "After you type the code on your phone, the device says “Code verified” and asks you to choose your home Wi-Fi.",
   "If your phone cannot reach the internet through the device during setup, the device shows its code straight away to scan.",
   "Salah OS now calls this a device, on every screen.",
@@ -16,6 +17,7 @@
   "The frame turns its Wi-Fi back on after setup, so it never gets stuck on Let’s get you connected."
  ],
  "ar": [
+  "أثناء الإعداد من الهاتف، يصل هاتفك إلى الإنترنت عبر الجهاز من جديد، فتكمل صفحة الإعداد وحدها.",
   "بعد كتابة الرمز على هاتفك، يعرض الجهاز «تم التحقق من الرمز» ويطلب منك اختيار شبكة Wi-Fi المنزلية.",
   "إذا لم يتمكن هاتفك من الوصول إلى الإنترنت عبر الجهاز أثناء الإعداد، يعرض الجهاز رمزه فورًا لتمسحه.",
   "يسمّي Salah OS هذا الآن «الجهاز» في كل الشاشات.",

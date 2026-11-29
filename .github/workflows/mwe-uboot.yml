@@ -1,0 +1,88 @@
+# MWE-004 (RK3326) backup tool: U-Boot that runs from memory through maskrom (nothing written to the device)
+# and shows the eMMC to the PC as a USB drive, so it can be copied whole. Builds two variants:
+#   rk  - DDR set up by Rockchip's own ddr.bin (the one that already loads on this board)
+#   tpl - DDR set up by U-Boot's own TPL
+name: MWE U-Boot
+on:
+  push:
+    branches: [mwe-uboot]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [rk, tpl]
+    steps:
+      - name: Tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu bison flex libssl-dev python3-pyelftools python3-setuptools swig python3-dev libgnutls28-dev uuid-dev bc
+      - name: Sources
+        run: |
+          git clone --depth 1 --branch v2025.10 https://github.com/u-boot/u-boot.git
+          GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/rockchip-linux/rkbin.git
+      - name: Configure
+        working-directory: u-boot
+        run: |
+          make evb-px30_defconfig
+          cat >> .config <<'CFG'
+          CONFIG_ROCKCHIP_MASKROM_IMAGE=y
+          CONFIG_BOOTDELAY=0
+          CONFIG_USE_BOOTCOMMAND=y
+          CONFIG_BOOTCOMMAND="echo SalahOS-UMS; ums 0 mmc 2; ums 0 mmc 0; ums 0 mmc 1"
+          CONFIG_USB_GADGET=y
+          CONFIG_USB_GADGET_DWC2_OTG=y
+          CONFIG_USB_GADGET_DOWNLOAD=y
+          CONFIG_USB_GADGET_MANUFACTURER="SalahOS"
+          CONFIG_USB_GADGET_VENDOR_NUM=0x2207
+          CONFIG_USB_GADGET_PRODUCT_NUM=0x0010
+          CONFIG_CMD_USB_MASS_STORAGE=y
+          CONFIG_ENV_IS_NOWHERE=y
+          # CONFIG_ENV_IS_IN_MMC is not set
+          CFG
+          if [ "${{ matrix.variant }}" = rk ]; then
+            echo 'CONFIG_ROCKCHIP_EXTERNAL_TPL=y' >> .config
+          fi
+          make olddefconfig
+          grep -E "MASKROM|EXTERNAL_TPL|^CONFIG_TPL=|BOOTCOMMAND|DWC2|ENV_IS" .config
+      - name: Build
+        working-directory: u-boot
+        run: |
+          export BL31=$PWD/../rkbin/bin/rk33/rk3326_bl31_v1.37.elf
+          export ROCKCHIP_TPL=$PWD/../rkbin/bin/rk33/rk3326_ddr_333MHz_v2.12.bin
+          make CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
+          ls -l u-boot-rockchip-usb47*.bin
+      - name: Loader for RKDevTool
+        run: |
+          cd rkbin
+          cat > mwe.ini <<INI
+          [CHIP_NAME]
+          NAME=RK3326
+          [VERSION]
+          MAJOR=1
+          MINOR=0
+          [CODE471_OPTION]
+          NUM=1
+          Path1=../u-boot/u-boot-rockchip-usb471.bin
+          Sleep=1
+          [CODE472_OPTION]
+          NUM=1
+          Path1=../u-boot/u-boot-rockchip-usb472.bin
+          [LOADER_OPTION]
+          NUM=2
+          LOADER1=FlashData
+          LOADER2=FlashBoot
+          FlashData=bin/rk33/rk3326_ddr_333MHz_v2.12.bin
+          FlashBoot=bin/rk33/rk3326_miniloader_v1.40.bin
+          [OUTPUT]
+          PATH=mwe-ums-${{ matrix.variant }}.bin
+          [FLAG]
+          RC4_OFF=true
+          INI
+          sed -i 's/^ *//' mwe.ini
+          ./tools/boot_merger mwe.ini
+          mkdir -p ../out && cp mwe-ums-${{ matrix.variant }}.bin ../u-boot/u-boot-rockchip-usb47*.bin ../out/ && ls -l ../out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mwe-ums-${{ matrix.variant }}
+          path: out/

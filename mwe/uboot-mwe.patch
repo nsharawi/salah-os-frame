@@ -1,0 +1,281 @@
+diff --git a/arch/arm/cpu/armv8/start.S b/arch/arm/cpu/armv8/start.S
+index 40c342e9..c6db3d50 100644
+--- a/arch/arm/cpu/armv8/start.S
++++ b/arch/arm/cpu/armv8/start.S
+@@ -9,6 +9,7 @@
+ #include <linux/linkage.h>
+ #include <asm/macro.h>
+ #include <asm/armv8/mmu.h>
++#include <mwe.h>
+ 
+ /*************************************************************************
+  *
+@@ -53,6 +54,10 @@ _bss_end_ofs:
+ 	.quad	__bss_end - _start
+ 
+ reset:
++#if (defined(CONFIG_SPL_BUILD) && !defined(CONFIG_TPL_BUILD) && MWE_CP == 1) || \
++	(!defined(CONFIG_XPL_BUILD) && MWE_CP == 4)
++	mwe_to_maskrom_asm
++#endif
+ 	/* Allow the board to save important registers */
+ 	b	save_boot_params
+ .globl	save_boot_params_ret
+diff --git a/arch/arm/dts/px30-evb-u-boot.dtsi b/arch/arm/dts/px30-evb-u-boot.dtsi
+new file mode 100644
+index 00000000..0be0253f
+--- /dev/null
++++ b/arch/arm/dts/px30-evb-u-boot.dtsi
+@@ -0,0 +1,50 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * MWE-004 photo frame backup tool (Salah OS): the px30-evb tree trimmed to
++ * what a read-only eMMC-as-USB-drive needs. Everything else is switched off
++ * so U-Boot does not poke hardware this board may wire differently.
++ */
++
++#include "px30-u-boot.dtsi"
++
++/ {
++	aliases {
++		/delete-property/ mmc1;
++		/delete-property/ mmc2;
++		/delete-property/ serial2;
++	};
++
++	chosen {
++		u-boot,spl-boot-order = &emmc;
++	};
++};
++
++&sdmmc {
++	status = "disabled";
++};
++
++&sdio {
++	status = "disabled";
++};
++
++&gmac {
++	status = "disabled";
++};
++
++&i2c0 {
++	status = "disabled";
++};
++
++&emmc {
++	/delete-property/ mmc-hs200-1_8v;
++	/delete-property/ mmc-pwrseq;
++	/delete-property/ vmmc-supply;
++	/delete-property/ vqmmc-supply;
++};
++
++/* the boot ROM already set the OTG PHY up for maskrom; keep it as it is */
++&usb20_otg {
++	/delete-property/ phys;
++	/delete-property/ phy-names;
++	dr_mode = "peripheral";
++};
+diff --git a/arch/arm/mach-rockchip/spl-boot-order.c b/arch/arm/mach-rockchip/spl-boot-order.c
+index d2dd5e10..c00c716c 100644
+--- a/arch/arm/mach-rockchip/spl-boot-order.c
++++ b/arch/arm/mach-rockchip/spl-boot-order.c
+@@ -11,6 +11,7 @@
+ #include <asm/arch-rockchip/bootrom.h>
+ #include <asm/global_data.h>
+ #include <dm/uclass-internal.h>
++#include <mwe.h>
+ 
+ #if CONFIG_IS_ENABLED(OF_LIBFDT)
+ /**
+@@ -104,6 +105,16 @@ void board_boot_order(u32 *spl_boot_list)
+ {
+ 	int idx = 0;
+ 
++#if defined(CONFIG_ROCKCHIP_MASKROM_IMAGE) && CONFIG_IS_ENABLED(RAM_DEVICE)
++	/*
++	 * MWE: this build is only ever loaded over USB in maskrom mode. Boot
++	 * the image the boot ROM put in RAM and nothing else: never fall back
++	 * to the eMMC (that silently booted the vendor's own loader).
++	 */
++	spl_boot_list[0] = BOOT_DEVICE_RAM;
++	return;
++#endif
++
+ 	/* Add RAM boot for maskrom mode boot over USB */
+ 	if (BROM_BOOTSOURCE_ID_ADDR && CONFIG_IS_ENABLED(RAM_DEVICE) &&
+ 	    read_brom_bootsource_id() == BROM_BOOTSOURCE_USB) {
+diff --git a/arch/arm/mach-rockchip/spl.c b/arch/arm/mach-rockchip/spl.c
+index e989c148..c3f02139 100644
+--- a/arch/arm/mach-rockchip/spl.c
++++ b/arch/arm/mach-rockchip/spl.c
+@@ -19,6 +19,7 @@
+ #include <asm/global_data.h>
+ #include <asm/io.h>
+ #include <linux/bitops.h>
++#include <mwe.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+@@ -143,6 +144,9 @@ void board_init_f(ulong dummy)
+ 	}
+ #endif
+ 	preloader_console_init();
++#if MWE_CP == 2
++	mwe_to_maskrom();
++#endif
+ }
+ 
+ void spl_board_prepare_for_boot(void)
+diff --git a/cmd/usb_mass_storage.c b/cmd/usb_mass_storage.c
+index e8b87045..2278ae18 100644
+--- a/cmd/usb_mass_storage.c
++++ b/cmd/usb_mass_storage.c
+@@ -36,15 +36,8 @@ static int ums_read_sector(struct ums *ums_dev,
+ static int ums_write_sector(struct ums *ums_dev,
+ 			    ulong start, lbaint_t blkcnt, const void *buf)
+ {
+-	struct blk_desc *block_dev = &ums_dev->block_dev;
+-	lbaint_t blkstart = start + ums_dev->start_sector;
+-	int ret;
+-
+-	ret = blk_dselect_hwpart(block_dev, ums_dev->hwpart);
+-	if (ret && ret != -ENOSYS)
+-		return ret;
+-
+-	return blk_dwrite(block_dev, blkstart, blkcnt, buf);
++	/* MWE: read-only backup tool, never write to the device */
++	return 0;
+ }
+ 
+ static struct ums *ums;
+diff --git a/common/board_r.c b/common/board_r.c
+index a397e209..e51cbcda 100644
+--- a/common/board_r.c
++++ b/common/board_r.c
+@@ -37,6 +37,7 @@
+ #include <env_internal.h>
+ #include <fdtdec.h>
+ #include <init.h>
++#include <mwe.h>
+ #include <initcall.h>
+ #include <kgdb.h>
+ #include <irq_func.h>
+@@ -571,6 +572,10 @@ static int run_main_loop(void)
+ {
+ 	int ret;
+ 
++#if MWE_CP == 5
++	mwe_to_maskrom();
++#endif
++
+ #ifdef CONFIG_SANDBOX
+ 	sandbox_main_loop_init();
+ #endif
+diff --git a/common/spl/spl.c b/common/spl/spl.c
+index 6c9a1a1c..d0d1826e 100644
+--- a/common/spl/spl.c
++++ b/common/spl/spl.c
+@@ -39,6 +39,7 @@
+ #include <dm/device-internal.h>
+ #include <dm/uclass-internal.h>
+ #include <linux/compiler.h>
++#include <mwe.h>
+ #include <fdt_support.h>
+ #include <bootcount.h>
+ #include <wdt.h>
+@@ -849,6 +850,12 @@ void board_init_r(gd_t *dummy1, ulong dummy2)
+ 
+ 	spl_board_prepare_for_boot();
+ 
++#if defined(CONFIG_SPL_BUILD) && !defined(CONFIG_TPL_BUILD) && MWE_CP == 3
++	if (os == IH_OS_ARM_TRUSTED_FIRMWARE)
++		mwe_to_maskrom();
++	hang();
++#endif
++
+ 	if (CONFIG_IS_ENABLED(RELOC_LOADER)) {
+ 		int ret;
+ 
+diff --git a/drivers/usb/gadget/f_mass_storage.c b/drivers/usb/gadget/f_mass_storage.c
+index 8516a656..d2e99a54 100644
+--- a/drivers/usb/gadget/f_mass_storage.c
++++ b/drivers/usb/gadget/f_mass_storage.c
+@@ -825,7 +825,7 @@ static int do_write(struct fsg_common *common)
+ 	ssize_t			nwritten;
+ 	int			rc;
+ 
+-	if (curlun->ro) {
++	if (1) { /* MWE: always write protected */
+ 		curlun->sense_data = SS_WRITE_PROTECTED;
+ 		return -EINVAL;
+ 	}
+@@ -1258,11 +1258,11 @@ static int do_mode_sense(struct fsg_common *common, struct fsg_buffhd *bh)
+ 	 * the mode data length later. */
+ 	memset(buf, 0, 8);
+ 	if (mscmnd == SC_MODE_SENSE_6) {
+-		buf[2] = (curlun->ro ? 0x80 : 0x00);		/* WP, DPOFUA */
++		buf[2] = 0x80 /* MWE: always write protected */;		/* WP, DPOFUA */
+ 		buf += 4;
+ 		limit = 255;
+ 	} else {			/* SC_MODE_SENSE_10 */
+-		buf[3] = (curlun->ro ? 0x80 : 0x00);		/* WP, DPOFUA */
++		buf[3] = 0x80 /* MWE: always write protected */;		/* WP, DPOFUA */
+ 		buf += 8;
+ 		limit = 65535;		/* Should really be FSG_BUFLEN */
+ 	}
+diff --git a/include/mwe.h b/include/mwe.h
+new file mode 100644
+index 00000000..6cf80c38
+--- /dev/null
++++ b/include/mwe.h
+@@ -0,0 +1,48 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * MWE-004 bring-up checkpoints (Salah OS). MWE_CP selects one stage where the
++ * code deliberately sends the chip back to maskrom (sets the boot-mode
++ * register to BOOT_BROM_DOWNLOAD and does a CRU global reset), so the PC sees
++ * the maskrom device again. 0 = no checkpoint (normal build).
++ *   1 = SPL entry, 2 = SPL end of board_init_f, 3 = SPL just before BL31,
++ *   4 = U-Boot proper entry, 5 = U-Boot proper just before main loop
++ */
++#ifndef __MWE_H
++#define __MWE_H
++
++#define MWE_CP 0
++
++#define MWE_BOOT_MODE_REG	0xff010200	/* PMUGRF os_reg0 */
++#define MWE_BROM_DOWNLOAD	0xef08a53c
++#define MWE_CRU_GLB_SRST_FST	0xff2b00b8
++#define MWE_GLB_SRST_FST_VAL	0xfdb9
++
++#ifndef __ASSEMBLY__
++static inline void __attribute__((noreturn)) mwe_to_maskrom(void)
++{
++	*(volatile unsigned int *)MWE_BOOT_MODE_REG = MWE_BROM_DOWNLOAD;
++	__asm__ volatile("dsb sy" ::: "memory");
++	*(volatile unsigned int *)MWE_CRU_GLB_SRST_FST = MWE_GLB_SRST_FST_VAL;
++	__asm__ volatile("dsb sy" ::: "memory");
++	for (;;)
++		__asm__ volatile("wfe");
++}
++#else
++.macro mwe_to_maskrom_asm
++	movz	x0, #0xff01, lsl #16
++	movk	x0, #0x0200
++	movz	w1, #0xef08, lsl #16
++	movk	w1, #0xa53c
++	str	w1, [x0]
++	dsb	sy
++	movz	x0, #0xff2b, lsl #16
++	movk	x0, #0x00b8
++	mov	w1, #0xfdb9
++	str	w1, [x0]
++	dsb	sy
++9999:	wfe
++	b	9999b
++.endm
++#endif
++
++#endif

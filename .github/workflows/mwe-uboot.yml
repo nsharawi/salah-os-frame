@@ -1,7 +1,15 @@
 # MWE-004 (RK3326) backup tool: U-Boot that runs from memory through maskrom (nothing written to the device)
-# and shows the eMMC to the PC as a USB drive, so it can be copied whole. Builds two variants:
-#   rk  - DDR set up by Rockchip's own ddr.bin (the one that already loads on this board)
-#   tpl - DDR set up by U-Boot's own TPL
+# and shows the eMMC to the PC as a READ-ONLY USB drive, so it can be copied whole.
+#
+# DDR is set up by Rockchip's own ddr.bin (the one that already loads on this board). SPL boots only the image
+# the boot ROM put in RAM (never the eMMC), and a crash hangs instead of rebooting (CONFIG_PANIC_HANG).
+#
+# Variants (mwe/uboot-mwe.patch, include/mwe.h):
+#   cp-a..cp-e  checkpoint builds: identical to "best", but at one stage they deliberately send the chip back to
+#               maskrom (boot-mode register = BROM_DOWNLOAD + CRU global reset). "Maskrom device appears again"
+#               (or the frame reboots) = the code got that far. Staying dark = it died before that stage.
+#   best        the real tool (rkbin BL31)
+#   best-tfa    the real tool with BL31 built from upstream TF-A (what U-Boot's docs use for px30)
 name: MWE U-Boot
 on:
   push:
@@ -15,54 +23,45 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [rk-ram, tpl-ram]
+        include:
+          - { variant: cp-a, cp: 1, bl31: rkbin, name: mwe-cp-a-spl-start }
+          - { variant: cp-b, cp: 2, bl31: rkbin, name: mwe-cp-b-spl-ready }
+          - { variant: cp-c, cp: 3, bl31: rkbin, name: mwe-cp-c-spl-before-bl31 }
+          - { variant: cp-d, cp: 4, bl31: rkbin, name: mwe-cp-d-uboot-start }
+          - { variant: cp-e, cp: 5, bl31: rkbin, name: mwe-cp-e-uboot-before-ums }
+          - { variant: best, cp: 0, bl31: rkbin, name: mwe-ums-best }
+          - { variant: best-tfa, cp: 0, bl31: tfa, name: mwe-ums-best-tfa }
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
       - name: Tools
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu bison flex libssl-dev python3-pyelftools python3-setuptools swig python3-dev libgnutls28-dev uuid-dev bc
       - name: Sources
         run: |
-          git clone https://github.com/u-boot/u-boot.git && git -C u-boot checkout -q 40bafcab3bea0511eb3925da2f0fdc1df9758e3d
-          GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/rockchip-linux/rkbin.git
+          git clone -q https://github.com/u-boot/u-boot.git && git -C u-boot checkout -q 40bafcab3bea0511eb3925da2f0fdc1df9758e3d
+          GIT_LFS_SKIP_SMUDGE=1 git clone -q --depth 1 https://github.com/rockchip-linux/rkbin.git
+      - name: TF-A (upstream BL31 for px30)
+        if: matrix.bl31 == 'tfa'
+        run: |
+          git clone -q --depth 1 --branch v2.12.0 https://github.com/ARM-software/arm-trusted-firmware.git tfa
+          make -C tfa CROSS_COMPILE=aarch64-linux-gnu- PLAT=px30 -j$(nproc) bl31
+          ls -l tfa/build/px30/release/bl31/bl31.elf
       - name: Configure
         working-directory: u-boot
         run: |
-          # Always try the image sent over USB first: this chip's boot ROM may not record "USB" where U-Boot looks,
-          # and then SPL went looking on the eMMC instead (and the chip restarted)
-          sed -i 's/if (BROM_BOOTSOURCE_ID_ADDR \&\& CONFIG_IS_ENABLED(RAM_DEVICE) \&\&/if (CONFIG_IS_ENABLED(RAM_DEVICE)) {\n\t\tspl_boot_list[idx++] = BOOT_DEVICE_RAM;\n\t} else if (0 \&\&/' arch/arm/mach-rockchip/spl-boot-order.c
-          sed -n 104,115p arch/arm/mach-rockchip/spl-boot-order.c
+          git apply ../repo/mwe/uboot-mwe.patch
+          sed -i 's/^#define MWE_CP 0$/#define MWE_CP ${{ matrix.cp }}/' include/mwe.h
+          grep -n "define MWE_CP " include/mwe.h
           make evb-px30_defconfig
-          cat >> .config <<'CFG'
-          CONFIG_ROCKCHIP_MASKROM_IMAGE=y
-          CONFIG_BOOTDELAY=0
-          CONFIG_USE_BOOTCOMMAND=y
-          CONFIG_BOOTCOMMAND="echo SalahOS-UMS; ums 0 mmc 2; ums 0 mmc 0; ums 0 mmc 1"
-          CONFIG_USB_GADGET=y
-          CONFIG_USB_GADGET_DWC2_OTG=y
-          CONFIG_USB_GADGET_DOWNLOAD=y
-          CONFIG_USB_GADGET_MANUFACTURER="SalahOS"
-          CONFIG_USB_GADGET_VENDOR_NUM=0x2207
-          CONFIG_USB_GADGET_PRODUCT_NUM=0x0010
-          CONFIG_CMD_USB_MASS_STORAGE=y
-          CONFIG_ENV_IS_NOWHERE=y
-          # CONFIG_ENV_IS_IN_MMC is not set
-          CFG
-          case "${{ matrix.variant }}" in rk*) echo 'CONFIG_ROCKCHIP_EXTERNAL_TPL=y' >> .config ;; esac
-          cat >> .config <<'NP'
-          # CONFIG_SPL_POWER is not set
-          # CONFIG_SPL_PMIC_RK8XX is not set
-          # CONFIG_SPL_DM_REGULATOR is not set
-          # CONFIG_SPL_I2C is not set
-          # CONFIG_PMIC_RK8XX is not set
-          # CONFIG_REGULATOR_RK8XX is not set
-          # CONFIG_SPL_DM_PMIC is not set
-          # CONFIG_WDT is not set
-          NP
+          cat ../repo/mwe/mwe.config >> .config
           make olddefconfig
-          grep -E "MASKROM|EXTERNAL_TPL|^CONFIG_TPL=|BOOTCOMMAND|DWC2|ENV_IS" .config
+          grep -E "MASKROM|EXTERNAL_TPL|^CONFIG_TPL=|BOOTCOMMAND|DWC2|DM_USB_GADGET|ENV_IS|PANIC_HANG|^CONFIG_PHY=|VIDEO=|ETH_DESIGNWARE|PMIC|WDT=|LOAD_FIT_ADDRESS|^CONFIG_TEXT_BASE|SPL_TEXT_BASE" .config || true
       - name: Build
         working-directory: u-boot
         run: |
-          export BL31=$PWD/../rkbin/bin/rk33/rk3326_bl31_v1.37.elf
+          if [ "${{ matrix.bl31 }}" = tfa ]; then export BL31=$PWD/../tfa/build/px30/release/bl31/bl31.elf
+          else export BL31=$PWD/../rkbin/bin/rk33/rk3326_bl31_v1.37.elf; fi
           export ROCKCHIP_TPL=$PWD/../rkbin/bin/rk33/rk3326_ddr_333MHz_v2.12.bin
           make CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
           ls -l u-boot-rockchip-usb47*.bin
@@ -89,17 +88,16 @@ jobs:
           FlashData=bin/rk33/rk3326_ddr_333MHz_v2.12.bin
           FlashBoot=bin/rk33/rk3326_miniloader_v1.40.bin
           [OUTPUT]
-          PATH=mwe-ums-${{ matrix.variant }}.bin
+          PATH=${{ matrix.name }}.bin
           [FLAG]
           RC4_OFF=true
           INI
           sed -i 's/^ *//' mwe.ini
           ./tools/boot_merger mwe.ini
-          mkdir -p ../out && cp mwe-ums-${{ matrix.variant }}.bin ../u-boot/u-boot-rockchip-usb47*.bin ../out/ && ls -l ../out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mwe-ums-${{ matrix.variant }}
-          path: out/
+          mkdir -p ../out && cp ${{ matrix.name }}.bin ../u-boot/u-boot-rockchip-usb47*.bin ../out/
+          cp ../u-boot/.config ../out/uboot.config
+          cp ../u-boot/u-boot.map ../u-boot/spl/u-boot-spl.map ../out/ 2>/dev/null || true
+          ls -l ../out
       - name: Keep the files in the repo (branch mwe-uboot-bin-${{ matrix.variant }})
         run: |
           cd out && git init -q -b main && git add -A

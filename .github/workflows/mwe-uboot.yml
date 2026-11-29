@@ -19,7 +19,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu bison flex libssl-dev python3-pyelftools python3-setuptools swig python3-dev libgnutls28-dev uuid-dev bc
       - name: Sources
         run: |
-          git clone --depth 1 --branch v2025.10 https://github.com/u-boot/u-boot.git
+          git clone https://github.com/u-boot/u-boot.git && git -C u-boot checkout -q 40bafcab3bea0511eb3925da2f0fdc1df9758e3d
           GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/rockchip-linux/rkbin.git
       - name: Configure
         working-directory: u-boot

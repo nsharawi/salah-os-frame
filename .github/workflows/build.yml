@@ -37,14 +37,30 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           mkdir -p /tmp/out && cp app/build/outputs/apk/debug/app-debug.apk /tmp/out/salah-os.apk
-          cp release-notes.json /tmp/out/notes.json 2>/dev/null || echo '{}' > /tmp/out/notes.json
+          # The device's App update page shows only what is new in this release: the lines of release-notes.json that
+          # no earlier release has published. notes-seen.json on the apk branch remembers every line published so far.
+          git fetch -q origin apk || true
+          git show origin/apk:notes-seen.json > /tmp/out/seen.json 2>/dev/null \
+            || (git show origin/apk:version.json 2>/dev/null | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin).get('notes') or {}))" > /tmp/out/seen.json) \
+            || echo '{}' > /tmp/out/seen.json
+          python3 - <<'PY'
+          import json
+          try: cur = json.load(open('release-notes.json'))
+          except Exception: cur = {}
+          try: seen = json.load(open('/tmp/out/seen.json')) or {}
+          except Exception: seen = {}
+          new = {k: [x for x in v if x not in (seen.get(k) or [])] for k, v in cur.items()}
+          json.dump(new, open('/tmp/out/notes.json', 'w'), ensure_ascii=False)
+          json.dump({k: list(dict.fromkeys((seen.get(k) or []) + v)) for k, v in cur.items()}, open('/tmp/out/notes-seen.json', 'w'), ensure_ascii=False)
+          print('new notes:', {k: len(v) for k, v in new.items()})
+          PY
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git checkout --orphan apk
           git rm -rf . -q
-          cp /tmp/out/salah-os.apk .
+          cp /tmp/out/salah-os.apk /tmp/out/notes-seen.json .
           python3 -c "import json,hashlib,os;b=open('salah-os.apk','rb').read();n=int(os.environ['GITHUB_RUN_NUMBER']);d={'versionCode':100+n,'versionName':'1.0.'+str(n),'sha256':hashlib.sha256(b).hexdigest(),'size':len(b),'notes':json.load(open('/tmp/out/notes.json'))};print(json.dumps(d,ensure_ascii=False))" > version.json
-          git add salah-os.apk version.json
+          git add salah-os.apk version.json notes-seen.json
           git commit -q -m "Build ${GITHUB_SHA::7}"
           git push -f origin apk
 

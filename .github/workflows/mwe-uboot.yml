@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [rk, tpl]
+        variant: [rk-nopmic, tpl-nopmic]
     steps:
       - name: Tools
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu bison flex libssl-dev python3-pyelftools python3-setuptools swig python3-dev libgnutls28-dev uuid-dev bc
@@ -42,9 +42,18 @@ jobs:
           CONFIG_ENV_IS_NOWHERE=y
           # CONFIG_ENV_IS_IN_MMC is not set
           CFG
-          if [ "${{ matrix.variant }}" = rk ]; then
-            echo 'CONFIG_ROCKCHIP_EXTERNAL_TPL=y' >> .config
-          fi
+          case "${{ matrix.variant }}" in rk*) echo 'CONFIG_ROCKCHIP_EXTERNAL_TPL=y' >> .config ;; esac
+          case "${{ matrix.variant }}" in *nopmic*) cat >> .config <<'NP'
+          # CONFIG_SPL_POWER is not set
+          # CONFIG_SPL_PMIC_RK8XX is not set
+          # CONFIG_SPL_DM_REGULATOR is not set
+          # CONFIG_SPL_I2C is not set
+          # CONFIG_PMIC_RK8XX is not set
+          # CONFIG_REGULATOR_RK8XX is not set
+          # CONFIG_SPL_DM_PMIC is not set
+          # CONFIG_WDT is not set
+          NP
+          ;; esac
           make olddefconfig
           grep -E "MASKROM|EXTERNAL_TPL|^CONFIG_TPL=|BOOTCOMMAND|DWC2|ENV_IS" .config
       - name: Build

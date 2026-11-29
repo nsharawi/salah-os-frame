@@ -7,6 +7,8 @@ on:
   push:
     branches: [mwe-uboot]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -86,3 +88,8 @@ jobs:
         with:
           name: mwe-ums-${{ matrix.variant }}
           path: out/
+      - name: Keep the files in the repo (branch mwe-uboot-bin-${{ matrix.variant }})
+        run: |
+          cd out && git init -q -b main && git add -A
+          git -c user.name=ci -c user.email=ci@salahos.com commit -qm "MWE U-Boot ${{ matrix.variant }} ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/mwe-uboot-bin-${{ matrix.variant }}

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [rk-nopmic, tpl-nopmic]
+        variant: [rk-ram, tpl-ram]
     steps:
       - name: Tools
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu bison flex libssl-dev python3-pyelftools python3-setuptools swig python3-dev libgnutls28-dev uuid-dev bc
@@ -26,6 +26,10 @@ jobs:
       - name: Configure
         working-directory: u-boot
         run: |
+          # Always try the image sent over USB first: this chip's boot ROM may not record "USB" where U-Boot looks,
+          # and then SPL went looking on the eMMC instead (and the chip restarted)
+          sed -i 's/if (BROM_BOOTSOURCE_ID_ADDR \&\& CONFIG_IS_ENABLED(RAM_DEVICE) \&\&/if (CONFIG_IS_ENABLED(RAM_DEVICE)) {\n\t\tspl_boot_list[idx++] = BOOT_DEVICE_RAM;\n\t} else if (0 \&\&/' arch/arm/mach-rockchip/spl-boot-order.c
+          sed -n 104,115p arch/arm/mach-rockchip/spl-boot-order.c
           make evb-px30_defconfig
           cat >> .config <<'CFG'
           CONFIG_ROCKCHIP_MASKROM_IMAGE=y
@@ -43,7 +47,7 @@ jobs:
           # CONFIG_ENV_IS_IN_MMC is not set
           CFG
           case "${{ matrix.variant }}" in rk*) echo 'CONFIG_ROCKCHIP_EXTERNAL_TPL=y' >> .config ;; esac
-          case "${{ matrix.variant }}" in *nopmic*) cat >> .config <<'NP'
+          cat >> .config <<'NP'
           # CONFIG_SPL_POWER is not set
           # CONFIG_SPL_PMIC_RK8XX is not set
           # CONFIG_SPL_DM_REGULATOR is not set
@@ -53,7 +57,6 @@ jobs:
           # CONFIG_SPL_DM_PMIC is not set
           # CONFIG_WDT is not set
           NP
-          ;; esac
           make olddefconfig
           grep -E "MASKROM|EXTERNAL_TPL|^CONFIG_TPL=|BOOTCOMMAND|DWC2|ENV_IS" .config
       - name: Build

@@ -216,6 +216,45 @@ public class HostControl {
         }).start();
     }
 
+    /** The apps a Salah OS device never uses (factory tests, phone, clock, gallery and the like). The same list as the
+        assembly tool's payload/extras.list: change them together. */
+    static final String[] EXTRAS = {
+        "com.devicetest.fest", "com.yhk.devicenewtest", "com.clock.pt1.keeptesting", "com.yhk.rabbit.yhkages",
+        "com.softwinner.dragonatt", "com.softwinner.awlogsettings", "com.android.traceur",
+        "com.android.cellbroadcastreceiver", "com.android.mms.service", "com.android.simappdialog",
+        "com.android.deskclock", "com.android.calendar", "com.android.contacts", "com.android.calculator2",
+        "com.android.gallery3d", "com.android.music", "com.android.soundrecorder", "com.softwinner.videoplayer",
+        "com.softwinner.camera", "com.softwinner.qrscanner", "com.android.quicksearchbox", "org.chromium.webview_shell",
+        "com.android.dreams.basic", "com.android.egg", "com.android.wallpaper", "com.android.printspooler",
+        "com.android.bips", "com.android.printservice.recommendation", "com.android.bookmarkprovider",
+        "com.android.dynsystem", "com.android.managedprovisioning", "com.android.onetimeinitializer",
+        "com.softwinner.timerswitch" };
+
+    /** mode "off": switches the extras off (switched off, not removed; they stop starting at boot). "on": back on.
+        Only the apps on this device are touched. Poll hostResult(): "ok <n>", or the first error. A remote order
+        from the console (team only). */
+    @JavascriptInterface
+    public void extras(final String mode) {
+        if (!trusted || !("off".equals(mode) || "on".equals(mode))) return;
+        last = "running";
+        new Thread(new Runnable() {
+            @Override public void run() {
+                android.content.pm.PackageManager pm = act.getPackageManager();
+                StringBuilder cmd = new StringBuilder(); int n = 0;
+                for (String p : EXTRAS) {
+                    try { pm.getApplicationInfo(p, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS); }
+                    catch (Throwable t) { continue; }   /* not on this device */
+                    cmd.append("off".equals(mode) ? "pm disable-user --user 0 " + p + " >/dev/null 2>&1; am force-stop " + p + " 2>/dev/null; "
+                                                  : "pm enable " + p + " >/dev/null 2>&1; ");
+                    n++;
+                }
+                if (n == 0) { last = "ok 0"; return; }
+                String r = runShell(cmd.append("true").toString());
+                last = r.startsWith("ok") ? "ok " + n : r;
+            }
+        }).start();
+    }
+
     @JavascriptInterface
     public String hostResult() { return last; }
 

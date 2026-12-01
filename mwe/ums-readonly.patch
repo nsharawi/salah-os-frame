@@ -1,0 +1,22 @@
+diff --git a/cmd/usb_mass_storage.c b/cmd/usb_mass_storage.c
+index e8b87045..2278ae18 100644
+--- a/cmd/usb_mass_storage.c
++++ b/cmd/usb_mass_storage.c
+@@ -36,15 +36,8 @@ static int ums_read_sector(struct ums *ums_dev,
+ static int ums_write_sector(struct ums *ums_dev,
+ 			    ulong start, lbaint_t blkcnt, const void *buf)
+ {
+-	struct blk_desc *block_dev = &ums_dev->block_dev;
+-	lbaint_t blkstart = start + ums_dev->start_sector;
+-	int ret;
+-
+-	ret = blk_dselect_hwpart(block_dev, ums_dev->hwpart);
+-	if (ret && ret != -ENOSYS)
+-		return ret;
+-
+-	return blk_dwrite(block_dev, blkstart, blkcnt, buf);
++	/* MWE: read-only backup tool, never write to the device */
++	return 0;
+ }
+ 
+ static struct ums *ums;

@@ -1,0 +1,58 @@
+# MWE-004 eMMC dumper that runs from the uboot partition (Salah OS).
+# Builds a normal evb-px30 U-Boot (NOT a maskrom RAM image) with serial + ums, packs it as the
+# Rockchip "uboot.img" (LOADER header, load 0x200000) the factory miniloader expects, and publishes
+# it. We write this to the uboot partition; the factory chain loads trust (BL31) then runs our U-Boot,
+# which serves the whole eMMC over ums (real mmc reads -> USB drive, no 32 MB cap). Reversible: the
+# real factory uboot.img is kept for rollback, and maskrom always recovers.
+name: MWE eMMC uboot
+on:
+  push:
+    branches: [mwe-uboot]
+    paths: [mwe/emmc.config, mwe/ums-readonly.patch, .github/workflows/mwe-emmc.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: repo }
+      - name: Tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu bison flex libssl-dev python3-pyelftools python3-setuptools swig python3-dev libgnutls28-dev uuid-dev bc
+      - name: Sources
+        run: |
+          git clone -q https://github.com/u-boot/u-boot.git && git -C u-boot checkout -q 40bafcab3bea0511eb3925da2f0fdc1df9758e3d
+          GIT_LFS_SKIP_SMUDGE=1 git clone -q --depth 1 https://github.com/rockchip-linux/rkbin.git
+      - name: Configure
+        working-directory: u-boot
+        run: |
+          git apply ../repo/mwe/ums-readonly.patch
+          make evb-px30_defconfig
+          cat ../repo/mwe/emmc.config >> .config
+          make olddefconfig
+          grep -E "CMD_USB_MASS_STORAGE|USB_FUNCTION_ROCKUSB|DWC2|CMD_MMC=|BOOTDELAY|BOOTCOMMAND|SYS_TEXT_BASE|ENV_IS" .config || true
+      - name: Build
+        working-directory: u-boot
+        run: |
+          export BL31=$PWD/../rkbin/bin/rk33/rk3326_bl31_v1.37.elf
+          export ROCKCHIP_TPL=$PWD/../rkbin/bin/rk33/rk3326_ddr_333MHz_v2.12.bin
+          make CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
+          ls -l u-boot-dtb.bin u-boot.bin 2>/dev/null || true
+      - name: Pack uboot.img (LOADER header, load 0x200000) like the factory one
+        run: |
+          cd rkbin
+          SRC=../u-boot/u-boot-dtb.bin; [ -f "$SRC" ] || SRC=../u-boot/u-boot.bin
+          ./tools/loaderimage --pack --uboot "$SRC" uboot.img 0x200000
+          ls -l uboot.img
+          # sanity: must start with 'LOADER  '
+          head -c 8 uboot.img | xxd
+          mkdir -p ../out && cp uboot.img ../out/mwe-uboot-emmc.img
+          cp ../u-boot/.config ../out/emmc.config
+          cp ../u-boot/u-boot.map ../out/ 2>/dev/null || true
+          ls -l ../out
+      - name: Publish (branch mwe-emmc-bin)
+        run: |
+          cd out && git init -q -b main && git add -A
+          git -c user.name=ci -c user.email=ci@salahos.com commit -qm "MWE eMMC uboot ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/mwe-emmc-bin

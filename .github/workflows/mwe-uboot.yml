@@ -31,6 +31,7 @@ jobs:
           - { variant: cp-e, cp: 5, bl31: rkbin, name: mwe-cp-e-uboot-before-ums }
           - { variant: best, cp: 0, bl31: rkbin, name: mwe-ums-best }
           - { variant: best-tfa, cp: 0, bl31: tfa, name: mwe-ums-best-tfa }
+          - { variant: dump, cp: 0, bl31: rkbin, name: mwe-dump }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +56,7 @@ jobs:
           grep -n "define MWE_CP " include/mwe.h
           make evb-px30_defconfig
           cat ../repo/mwe/mwe.config >> .config
+          if [ "${{ matrix.variant }}" = dump ]; then cat ../repo/mwe/dump.config >> .config; fi
           make olddefconfig
           grep -E "MASKROM|EXTERNAL_TPL|^CONFIG_TPL=|BOOTCOMMAND|DWC2|DM_USB_GADGET|ENV_IS|PANIC_HANG|^CONFIG_PHY=|VIDEO=|ETH_DESIGNWARE|PMIC|WDT=|LOAD_FIT_ADDRESS|^CONFIG_TEXT_BASE|SPL_TEXT_BASE" .config || true
       - name: Build

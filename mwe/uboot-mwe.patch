@@ -26,7 +26,7 @@ new file mode 100644
 index 00000000..0be0253f
 --- /dev/null
 +++ b/arch/arm/dts/px30-evb-u-boot.dtsi
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,49 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 +/*
 + * MWE-004 photo frame backup tool (Salah OS): the px30-evb tree trimmed to
@@ -40,7 +40,6 @@ index 00000000..0be0253f
 +	aliases {
 +		/delete-property/ mmc1;
 +		/delete-property/ mmc2;
-+		/delete-property/ serial2;
 +	};
 +
 +	chosen {

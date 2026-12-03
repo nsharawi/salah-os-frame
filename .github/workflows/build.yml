@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      web: { description: 'Test copy only (not main): the web test build it opens, e.g. staging or quran-tarteel', default: 'staging' }
+      web: { description: 'Test copy only (not main): the web test build it opens; empty = the web branch of the same name (quran-staging opens quran-staging)', default: '' }
 permissions:
   contents: write
 jobs:
@@ -29,8 +29,8 @@ jobs:
             echo "No permanent key set; using the debug key"
           fi
           # a build from main never opens a test build; a work-branch build (apk-test) opens the one asked for
-          WEB=""; [ "$GITHUB_REF_NAME" != main ] && WEB="${{ inputs.web }}"
-          echo "Opens: ${WEB:+app.salahos.com/t/$WEB/pd.html}${WEB:-the live site}"
+          WEB=""; [ "$GITHUB_REF_NAME" != main ] && WEB="${{ inputs.web }}" && WEB="${WEB:-$GITHUB_REF_NAME}"
+          if [ -n "$WEB" ]; then echo "Opens: app.salahos.com/t/$WEB/pd.html"; else echo "Opens: the live site"; fi
           gradle assembleDebug --no-daemon --stacktrace -PvCode=$((100 + GITHUB_RUN_NUMBER)) -PvName=1.0.$GITHUB_RUN_NUMBER -Pweb="$WEB"
       - uses: actions/upload-artifact@v4
         with:

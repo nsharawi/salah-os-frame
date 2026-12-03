@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      web: { description: 'Test copy only (not main): the web test build it opens, e.g. staging or quran-tarteel', default: 'staging' }
 permissions:
   contents: write
 jobs:
@@ -26,7 +28,10 @@ jobs:
           else
             echo "No permanent key set; using the debug key"
           fi
-          gradle assembleDebug --no-daemon --stacktrace -PvCode=$((100 + GITHUB_RUN_NUMBER)) -PvName=1.0.$GITHUB_RUN_NUMBER
+          # a build from main never opens a test build; a work-branch build (apk-test) opens the one asked for
+          WEB=""; [ "$GITHUB_REF_NAME" != main ] && WEB="${{ inputs.web }}"
+          echo "Opens: ${WEB:+app.salahos.com/t/$WEB/pd.html}${WEB:-the live site}"
+          gradle assembleDebug --no-daemon --stacktrace -PvCode=$((100 + GITHUB_RUN_NUMBER)) -PvName=1.0.$GITHUB_RUN_NUMBER -Pweb="$WEB"
       - uses: actions/upload-artifact@v4
         with:
           name: salah-os-apk

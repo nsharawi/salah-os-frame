@@ -58,6 +58,9 @@ public class MainActivity extends Activity {
     /** The site, told which language the frame was set to, so the wizard does not ask again. */
     private String homeUrl() {
         String base = moved() ? HOME_URL : OLD_URL + "move.html";
+        /* a test copy (apk-test, installed by hand) opens a web test build instead of the live site;
+           builds from main never carry one, so frames in masjids always open the live site */
+        if (BuildConfig.WEB.length() > 0) base = HOME_URL + "t/" + BuildConfig.WEB + "/pd.html";
         if (host == null) return base;
         String q = "";
         if (host.lang().length() > 0) q = "?lang=" + host.lang();

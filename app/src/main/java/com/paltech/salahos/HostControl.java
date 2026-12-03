@@ -1297,7 +1297,7 @@ public class HostControl {
     @JavascriptInterface
     public boolean quranHas(String key, int surah) { return quran.has(key, surah); }
 
-    /** The plan of what to keep: [{k, base, words, files: [[surah, size], ...]}, ...], in order. */
+    /** The plan of what to keep: [{k, url, words, files: [[surah, size], ...]}, ...], in order ({n} = the surah). */
     @JavascriptInterface
     public void quranSync(String plan) { if (!trusted) return; quran.sync(plan); }
 

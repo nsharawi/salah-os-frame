@@ -108,7 +108,8 @@ final class QuranStore {
 
     boolean has(String key, int n) { return find(key, n, "mp3") != null; }
 
-    /** Take a new plan: [{k, base, words, files: [[n, size], ...]}, ...] in the order wanted. */
+    /** Take a new plan: [{k, url, words, files: [[n, size], ...]}, ...] in the order wanted; url and words are
+     *  address templates where {n} is the surah ({n} in url as three digits, in words as the plain number). */
     synchronized void sync(String json) {
         try { plan = new JSONArray(json); } catch (Throwable t) { Log.w(TAG, "bad plan", t); return; }
         /* reciters no longer in the plan (hidden in the Library, or dropped) give their room back */
@@ -160,8 +161,8 @@ final class QuranStore {
             JSONArray p = plan;
             for (int i = 0; i < p.length(); i++) {
                 JSONObject r = p.optJSONObject(i); if (r == null) continue;
-                String key = r.optString("k"), base = r.optString("base"), words = r.optString("words");
-                if (!KEY.matcher(key).matches() || !base.startsWith("https://")) continue;
+                String key = r.optString("k"), url = r.optString("url"), words = r.optString("words");
+                if (!KEY.matcher(key).matches() || !url.startsWith("https://")) continue;
                 JSONArray files = r.optJSONArray("files"); if (files == null) continue;
                 for (int j = 0; j < files.length(); j++) {
                     if (p != plan) { run(); return; }                 /* a new plan came: start over with it */
@@ -170,7 +171,7 @@ final class QuranStore {
                     if (n < 1 || n > 114 || size <= 0) continue;
                     File have = find(key, n, "mp3");
                     if (have != null && have.length() == size) {
-                        if (!words.isEmpty() && find(key, n, "json") == null) fetchSmall(words + n + ".json", new File(have.getParentFile(), p3(n) + ".json"));
+                        if (!words.isEmpty() && find(key, n, "json") == null) fetchSmall(words.replace("{n}", String.valueOf(n)), new File(have.getParentFile(), p3(n) + ".json"));
                         continue;
                     }
                     File vol = target(size);
@@ -179,8 +180,8 @@ final class QuranStore {
                     //noinspection ResultOfMethodCallIgnored
                     dir.mkdirs();
                     cur = key + "/" + n; curSize = size; curDone = 0;
-                    if (!fetch(base + p3(n) + ".mp3", new File(dir, p3(n) + ".mp3"), size)) { phase = "wait"; why = "network"; sleep(60_000); i = -1; break; }
-                    if (!words.isEmpty()) fetchSmall(words + n + ".json", new File(dir, p3(n) + ".json"));
+                    if (!fetch(url.replace("{n}", p3(n)), new File(dir, p3(n) + ".mp3"), size)) { phase = "wait"; why = "network"; sleep(60_000); i = -1; break; }
+                    if (!words.isEmpty()) fetchSmall(words.replace("{n}", String.valueOf(n)), new File(dir, p3(n) + ".json"));
                 }
             }
             phase = "done"; cur = "";

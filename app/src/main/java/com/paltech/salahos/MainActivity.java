@@ -22,6 +22,7 @@ import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.CookieManager;
 import android.webkit.WebStorage;
@@ -311,6 +312,15 @@ public class MainActivity extends Activity {
     }
 
     private class Client extends WebViewClient {
+        /* A Quran recitation kept on the frame plays from storage (QuranStore), with byte ranges;
+           anything else, or a surah not kept yet, goes to the network as before. */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            String u = request.getUrl().toString();
+            if (ours(u) && u.contains("/qa/")) { WebResourceResponse r = host.quran.intercept(request); if (r != null) return r; }
+            return super.shouldInterceptRequest(view, request);
+        }
+
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
             host.trusted = ours(url);

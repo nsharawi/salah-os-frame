@@ -53,6 +53,9 @@ public class HostControl {
      */
     volatile boolean local;
 
+    /** The Quran recitations kept on the frame (see QuranStore). */
+    final QuranStore quran;
+
     private HotspotServer server;
     private CaptivePortal portal;
     private DhcpServer dhcp;
@@ -99,6 +102,7 @@ public class HostControl {
         prefs = a.getSharedPreferences("frame", Context.MODE_PRIVATE);
         priv = new File(a.getFilesDir(), "adbkey");
         pub = new File(a.getFilesDir(), "adbkey.pub");
+        quran = new QuranStore(a);
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
         } catch (Throwable ignored) { }
@@ -1286,4 +1290,21 @@ public class HostControl {
         for (int i = 0; i < 14; i++) b.append(A.charAt(r.nextInt(A.length())));
         return b.toString();
     }
+
+    /* ---- Quran recitations kept on the frame (QuranStore) ---- */
+
+    /** True when this reciter's surah is kept on the frame (the page then plays /qa/<key>/<SSS>.mp3). */
+    @JavascriptInterface
+    public boolean quranHas(String key, int surah) { return quran.has(key, surah); }
+
+    /** The plan of what to keep: [{k, base, words, files: [[surah, size], ...]}, ...], in order. */
+    @JavascriptInterface
+    public void quranSync(String plan) { if (!trusted) return; quran.sync(plan); }
+
+    /** What is kept and how the download is going (JSON). */
+    @JavascriptInterface
+    public String quranState() { return quran.state(); }
+
+    @JavascriptInterface
+    public void quranDelete(String key) { if (!trusted) return; quran.delete(key); }
 }

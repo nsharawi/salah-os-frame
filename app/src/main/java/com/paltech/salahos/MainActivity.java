@@ -22,6 +22,7 @@ import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.CookieManager;
 import android.webkit.WebStorage;
@@ -57,6 +58,9 @@ public class MainActivity extends Activity {
     /** The site, told which language the frame was set to, so the wizard does not ask again. */
     private String homeUrl() {
         String base = moved() ? HOME_URL : OLD_URL + "move.html";
+        /* a test copy (apk-test, installed by hand) opens a web test build instead of the live site;
+           builds from main never carry one, so frames in masjids always open the live site */
+        if (BuildConfig.WEB.length() > 0) base = HOME_URL + "t/" + BuildConfig.WEB + "/pd.html";
         if (host == null) return base;
         String q = "";
         if (host.lang().length() > 0) q = "?lang=" + host.lang();
@@ -311,6 +315,15 @@ public class MainActivity extends Activity {
     }
 
     private class Client extends WebViewClient {
+        /* A Quran recitation kept on the frame plays from storage (QuranStore), with byte ranges;
+           anything else, or a surah not kept yet, goes to the network as before. */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            String u = request.getUrl().toString();
+            if (ours(u) && u.contains("/qa/")) { WebResourceResponse r = host.quran.intercept(request); if (r != null) return r; }
+            return super.shouldInterceptRequest(view, request);
+        }
+
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
             host.trusted = ours(url);

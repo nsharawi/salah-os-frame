@@ -2,6 +2,8 @@ plugins { id 'com.android.application' }
 
 def vCodeProp = (project.findProperty('vCode') ?: '2').toString()
 def vNameProp = (project.findProperty('vName') ?: '1.0.1').toString()
+// A test copy only (built from a work branch, never from main): the web test build it opens, e.g. 'staging'
+def webProp = (project.findProperty('web') ?: '').toString().replaceAll('[^A-Za-z0-9._-]', '')
 
 android {
     namespace 'com.paltech.salahos'
@@ -12,7 +14,9 @@ android {
         targetSdk 34
         versionCode Integer.parseInt(vCodeProp)
         versionName vNameProp
+        buildConfigField 'String', 'WEB', '"' + webProp + '"'
     }
+    buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

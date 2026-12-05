@@ -77,7 +77,7 @@ final class Wallpaper {
 
             out = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(out);
-            c.drawColor(Color.BLACK);
+            c.drawColor(ctx.getColor(R.color.black));
             Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
             Rect dst = new Rect((cw - dw) / 2, (ch - dh) / 2, (cw - dw) / 2 + dw, (ch - dh) / 2 + dh);
             c.drawBitmap(art, box, dst, paint);

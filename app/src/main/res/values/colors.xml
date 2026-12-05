@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#0E1411</color>
+
+    <!-- Colours the app draws natively, outside the web page. M3 dark scheme from the deep teal brand seed
+         #00677F (the same values as BRAND_SCHEME in the web app's settings.js), plus plain black and white. -->
+    <color name="black">#FF000000</color>                              <!-- boot, wallpaper, the restarting screen -->
+    <color name="white">#FFFFFFFF</color>                              <!-- text and the spinner on the restarting screen -->
+    <color name="page_bg">#FFF6F7F8</color>                            <!-- the page's own background (--bg), so the fade lands on it -->
+    <color name="md_theme_dark_onSurface">#FFDEE3E6</color>            <!-- technician bar icons -->
+    <color name="md_theme_dark_surfaceContainerHighest">#FF303638</color>  <!-- technician bar (M3 floating toolbar) -->
+    <color name="md_theme_dark_outlineVariant">#FF40484C</color>       <!-- the divider before Lock -->
+    <color name="md_theme_dark_primaryContainer">#FF004E60</color>     <!-- the Lock button -->
+    <color name="md_theme_dark_onPrimaryContainer">#FFB6EAFF</color>   <!-- the Lock icon -->
+    <color name="nav_icon_tint">#FFE4EAE6</color>                      <!-- the bar icons' resting tint before NavAccess colours them -->
 </resources>

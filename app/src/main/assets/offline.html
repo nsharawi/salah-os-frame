@@ -17,7 +17,7 @@
    font cannot come from anywhere else. One file holds every weight. */
 @font-face{font-family:"Cairo";src:url("fonts/Cairo.ttf") format("truetype");font-weight:200 1000;font-style:normal;font-display:block}
 
-:root{
+:root{--err:#8C1D18;--scrim:rgba(0,0,0,.32);
   --bg:#F5FAFD; --on:#171C1F; --dim:#40484C; --row:#EAEFF1; --line:#70787C;
   --p:#06677F; --on-p:#FFFFFF; --dlg:#FFFFFF;
   --ok:#0B5133; --ok-bg:#B7F0C8;
@@ -146,7 +146,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 .it.net svg{flex:none;width:24px;height:24px}
 .ico{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .hint{margin:0;font-size:24px;line-height:32px;color:var(--dim);padding-inline:16px}
-.hint.bad{color:#8C1D18}
+.hint.bad{color:var(--err)}
 /* the password: an outlined field big enough to read back from where the frame is used */
 #pw .wzi{display:flex;flex-direction:column;justify-content:center;gap:16px}
 .field{width:100%;height:88px;padding:0 20px;border:2px solid var(--line);border-radius:4px;background:transparent;
@@ -161,13 +161,13 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 .back svg{width:32px;height:32px}
 [dir=rtl] .back svg{transform:scaleX(-1)}
 /* the one question the frame ever stops to ask */
-.scrim{position:fixed;inset:0;background:rgba(0,0,0,.32);display:grid;place-items:center;z-index:5}
+.scrim{position:fixed;inset:0;background:var(--scrim);display:grid;place-items:center;z-index:5}
 .scrim[hidden]{display:none}
 .dlg{background:var(--dlg);border-radius:28px;padding:32px;min-width:480px;max-width:720px;margin:24px}
 .dlg h2{margin:0 0 16px;font-size:32px;line-height:40px;font-weight:400}
 .dlg p{margin:0 0 32px;font-size:24px;line-height:32px;color:var(--dim)}
 .dlg .da{display:flex;justify-content:flex-end;gap:16px}
-.why{margin:16px 0 0;font-size:24px;line-height:32px;color:#8C1D18}
+.why{margin:16px 0 0;font-size:24px;line-height:32px;color:var(--err)}
 @media (prefers-reduced-motion:reduce){.d{animation:none}*{transition:none !important}}
 @media (max-width:900px),(max-height:560px){
   .wz.on{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto;text-align:center}

@@ -62,7 +62,7 @@ public class BootWallpaper extends WallpaperService {
             try {
                 c = holder.lockCanvas();
                 if (c == null) return;
-                c.drawColor(Color.BLACK);
+                c.drawColor(getColor(R.color.black));
 
                 art = BitmapFactory.decodeResource(getResources(), R.drawable.splash_full);
                 if (art == null) { Log.w(TAG, "splash_full could not be decoded"); return; }

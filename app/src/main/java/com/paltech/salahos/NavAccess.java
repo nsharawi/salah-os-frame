@@ -98,7 +98,7 @@ public class NavAccess extends AccessibilityService {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(88), dp(56));
         lp.leftMargin = lp.rightMargin = dp(2);
         b.setLayoutParams(lp);
-        b.setColorFilter(0xFFDEE3E6);                 // on surface, dark scheme
+        b.setColorFilter(getColor(R.color.md_theme_dark_onSurface));                 // on surface, dark scheme
         return b;
     }
 
@@ -113,7 +113,7 @@ public class NavAccess extends AccessibilityService {
             row.setGravity(Gravity.CENTER);
             row.setPadding(dp(12), 0, dp(12), 0);
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFF303638);                      // M3 floating toolbar: surface container highest, dark teal scheme
+            bg.setColor(getColor(R.color.md_theme_dark_surfaceContainerHighest));                      // M3 floating toolbar: surface container highest, dark teal scheme
             bg.setCornerRadius(dp(36));
             row.setBackground(bg);
             row.setElevation(dp(6));
@@ -127,7 +127,7 @@ public class NavAccess extends AccessibilityService {
                 @Override public void onClick(View v) { Tech.touch(NavAccess.this); performGlobalAction(GLOBAL_ACTION_RECENTS); }
             }));
             View div = new View(this);                    // a divider, then Lock in the tonal colour
-            div.setBackgroundColor(0xFF40484C);
+            div.setBackgroundColor(getColor(R.color.md_theme_dark_outlineVariant));
             LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(1), dp(32));
             dl.leftMargin = dl.rightMargin = dp(4);
             row.addView(div, dl);
@@ -135,11 +135,11 @@ public class NavAccess extends AccessibilityService {
                 @Override public void onClick(View v) { lock(); }
             });
             GradientDrawable lb = new GradientDrawable();
-            lb.setColor(0xFF004E60);                      // primary container
+            lb.setColor(getColor(R.color.md_theme_dark_primaryContainer));                      // primary container
             lb.setCornerRadius(dp(28));
             lk.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(0x33B6EAFF), lb, null));
-            lk.setColorFilter(0xFFB6EAFF);                // on primary container
+            lk.setColorFilter(getColor(R.color.md_theme_dark_onPrimaryContainer));                // on primary container
             row.addView(lk);
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.WRAP_CONTENT, dp(72),

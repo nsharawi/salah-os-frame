@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
     /** The mark goes first and quicker, so it is not still there under the page coming up. */
     private static final long MARK_FADE_MS = 260;
     /** The page's own background (--bg in the frame's stylesheet), so the fade lands on it. */
-    private static final int PAGE_BG = 0xFFF6F7F8;
+    private int pageBg() { return getColor(R.color.page_bg); }
     private static final long RETRY_MS = 15000;
     /** How long a frame that has been on Wi-Fi is given to rejoin it at start before saying it cannot. */
     private static final long NET_WAIT_MS = 30000;
@@ -103,13 +103,13 @@ public class MainActivity extends Activity {
                     android.widget.LinearLayout col = new android.widget.LinearLayout(MainActivity.this);
                     col.setOrientation(android.widget.LinearLayout.VERTICAL);
                     col.setGravity(android.view.Gravity.CENTER);
-                    col.setBackgroundColor(Color.BLACK);
+                    col.setBackgroundColor(getColor(R.color.black));
                     col.setClickable(true);   /* nothing behind it takes a touch now */
                     android.widget.TextView tv = new android.widget.TextView(MainActivity.this);
                     String[] en = { "Restarting…", "Powering off…", "Resetting…", "System updating…" };
                     String[] arT = { "جارٍ إعادة التشغيل…", "جارٍ إيقاف التشغيل…", "جارٍ إعادة الضبط…", "جارٍ تحديث النظام…" };
                     tv.setText((ar ? arT : en)[kind]);
-                    tv.setTextColor(Color.WHITE);
+                    tv.setTextColor(getColor(R.color.white));
                     tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 36);
                     try {
                         android.graphics.Typeface c = android.graphics.Typeface.createFromAsset(getAssets(), "fonts/Cairo.ttf");
@@ -120,7 +120,7 @@ public class MainActivity extends Activity {
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                     android.widget.ProgressBar pb = new android.widget.ProgressBar(MainActivity.this);
                     pb.setIndeterminate(true);
-                    pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+                    pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.white)));
                     android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(64, 64);
                     lp.topMargin = 32;
                     col.addView(pb, lp);
@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
         startedAt = System.currentTimeMillis();
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        root.setBackgroundColor(getColor(R.color.black));
 
         /* The window's own backing, held so the mark on it can be faded out later. It is the same
            mark on the same black that the starting window, the wallpaper and the boot logo show,
@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         /* The page's own colour, not black: the page fades up over the lightening backing, and a
            black sheet behind it while it does would show through as a dark edge. */
-        web.setBackgroundColor(PAGE_BG);
+        web.setBackgroundColor(pageBg());
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -493,8 +493,8 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         /* Nothing shows through an opaque page, and leaving black behind it would
                            edge every later screen that is not full width. */
-                        root.setBackgroundColor(PAGE_BG);
-                        getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
+                        root.setBackgroundColor(pageBg());
+                        getWindow().setBackgroundDrawable(new ColorDrawable(pageBg()));
                         mark = null;
                     }
                 }).start();
@@ -593,7 +593,7 @@ public class MainActivity extends Activity {
         if (techView != null) return;
         try {
             WebView v = new WebView(this);
-            v.setBackgroundColor(Color.BLACK);
+            v.setBackgroundColor(getColor(R.color.black));
             v.setOverScrollMode(View.OVER_SCROLL_NEVER);
             WebSettings ts = v.getSettings();
             ts.setJavaScriptEnabled(true);
@@ -666,7 +666,7 @@ public class MainActivity extends Activity {
         try {
             selfTest.begin(nonce);
             WebView v = new WebView(this);
-            v.setBackgroundColor(Color.BLACK);
+            v.setBackgroundColor(getColor(R.color.black));
             v.setOverScrollMode(View.OVER_SCROLL_NEVER);
             WebSettings ts = v.getSettings();
             ts.setJavaScriptEnabled(true);

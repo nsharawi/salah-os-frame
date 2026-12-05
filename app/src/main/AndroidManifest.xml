@@ -17,6 +17,10 @@
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Technician mode lists the installed apps so a technician can open them. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Remote support's live screen (ScreenCap): only in a session the owner allowed on the device. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
@@ -73,6 +77,12 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+
+        <!-- Remote support's live screen, while the team has it open in a session the owner allowed. -->
+        <service
+            android:name=".ScreenCap"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- Technician mode's Back / Home / Recents bar. Enabled by the setup script; shows only while unlocked. -->
         <service

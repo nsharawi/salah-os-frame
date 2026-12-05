@@ -178,6 +178,35 @@ public class HostControl {
         applyVolume(pct);
     }
 
+    /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */
+
+    /** Starts or stops the live screen. */
+    @JavascriptInterface
+    public void rsScreen(final boolean on) {
+        if (!trusted) return;
+        act.runOnUiThread(new Runnable() { @Override public void run() { if (on) ScreenCap.start(act); else ScreenCap.stop(act); } });
+    }
+
+    /** "n|w|h|base64 jpeg" when there is a picture newer than since, "" otherwise. */
+    @JavascriptInterface
+    public String rsFrame(int since) { return trusted ? ScreenCap.frame(since) : ""; }
+
+    /** What remote control can do here: screen (live screen running), touch (taps and swipes possible). */
+    @JavascriptInterface
+    public String rsCan() { return "{\"screen\":" + ScreenCap.on() + ",\"touch\":" + NavAccess.connected() + "}"; }
+
+    /** A tap (x1 = x2, y1 = y2) or a swipe, in fractions of the screen; ms is how long the finger is down. */
+    @JavascriptInterface
+    public boolean rsTouch(float x1, float y1, float x2, float y2, int ms) {
+        if (!trusted) return false;
+        if (!NavAccess.connected()) NavAccess.ensure(act);
+        return NavAccess.gesture(x1, y1, x2, y2, ms);
+    }
+
+    /** back, home or recents. */
+    @JavascriptInterface
+    public boolean rsKey(String k) { return trusted && NavAccess.key(k); }
+
     @JavascriptInterface
     public void restartApp() {
         if (!trusted) return;

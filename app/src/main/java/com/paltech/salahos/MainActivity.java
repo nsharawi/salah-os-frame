@@ -692,6 +692,13 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause() { resumed = false; web.onPause(); super.onPause(); }
 
+    /** Android's answer to remote support's live screen (ScreenCap). */
+    @Override
+    protected void onActivityResult(int req, int code, Intent data) {
+        super.onActivityResult(req, code, data);
+        if (req == ScreenCap.REQ) ScreenCap.granted(this, code, data);
+    }
+
     @Override
     protected void onDestroy() {
         hideSelfTest();
@@ -699,6 +706,7 @@ public class MainActivity extends Activity {
         /* A hotspot is a setup tool, never something left running behind a closed app. */
         if (host != null) host.netEnd();
         hideTech();
+        ScreenCap.stop(this);
         if (web != null) { root.removeView(web); web.destroy(); }
         super.onDestroy();
     }

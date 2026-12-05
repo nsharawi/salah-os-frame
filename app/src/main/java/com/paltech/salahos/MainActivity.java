@@ -267,6 +267,17 @@ public class MainActivity extends Activity {
         selfTest = new SelfTest(this);
         web.addJavascriptInterface(host, "SalahFrame");
         web.setWebViewClient(new Client());
+        /* A service worker's own requests never reach the Client above; Android hands them to this one. So a kept Quran
+           recitation (/qa/...) is answered from the frame even when the site's service worker asks for it. */
+        try {
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                    String u = request.getUrl().toString();
+                    if (ours(u) && u.contains("/qa/") && host != null) { WebResourceResponse r = host.quran.intercept(request); if (r != null) return r; }
+                    return null;
+                }
+            });
+        } catch (Throwable ignored) { }
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 

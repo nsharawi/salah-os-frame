@@ -6,7 +6,7 @@
          #00677F (the same values as BRAND_SCHEME in the web app's settings.js), plus plain black and white. -->
     <color name="black">#FF000000</color>                              <!-- boot, wallpaper, the restarting screen -->
     <color name="white">#FFFFFFFF</color>                              <!-- text and the spinner on the restarting screen -->
-    <color name="page_bg">#FFF6F7F8</color>                            <!-- the page's own background (--bg), so the fade lands on it -->
+    <color name="page_bg">#FFF6F7F8</color>                            <!-- the page's own background (its bg token), so the fade lands on it -->
     <color name="md_theme_dark_onSurface">#FFDEE3E6</color>            <!-- technician bar icons -->
     <color name="md_theme_dark_surfaceContainerHighest">#FF303638</color>  <!-- technician bar (M3 floating toolbar) -->
     <color name="md_theme_dark_outlineVariant">#FF40484C</color>       <!-- the divider before Lock -->

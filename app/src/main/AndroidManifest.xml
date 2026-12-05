@@ -85,5 +85,14 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/nav_access" />
         </service>
+
+        <!-- Bench provisioning over USB: lets the bench write the serial and technician secret on a
+             tablet Salah OS owns, the two files the Flasher writes on a frame. Exported so adb's
+             `content call` can reach it; it serves only the adb shell / root uid and only when Salah OS
+             is the device owner, so installed apps and frames are untouched (gated in ProvisionProvider). -->
+        <provider
+            android:name=".ProvisionProvider"
+            android:authorities="com.paltech.salahos.provision"
+            android:exported="true" />
     </application>
 </manifest>

@@ -38,6 +38,36 @@ public class NavAccess extends AccessibilityService {
     static boolean connected() { return instance != null; }
 
     /**
+     * A tap or a swipe from remote support, in fractions of the screen (0 to 1), so it lands on the same spot
+     * whatever the console window's size. Only inside a support session the owner allowed (js/support.js).
+     */
+    static boolean gesture(float x1, float y1, float x2, float y2, long ms) {
+        final NavAccess a = instance;
+        if (a == null || android.os.Build.VERSION.SDK_INT < 24) return false;
+        try {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            ((WindowManager) a.getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+            float W = dm.widthPixels - 1, H = dm.heightPixels - 1;
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(clamp(x1) * W, clamp(y1) * H);
+            if (x2 != x1 || y2 != y1) p.lineTo(clamp(x2) * W, clamp(y2) * H);
+            final android.accessibilityservice.GestureDescription g = new android.accessibilityservice.GestureDescription.Builder()
+                    .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, Math.max(1, Math.min(3000, ms)))).build();
+            a.ui.post(new Runnable() { @Override public void run() { try { a.dispatchGesture(g, null, null); } catch (Throwable ignored) { } } });
+            return true;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Back, Home or Recents from remote support. */
+    static boolean key(String k) {
+        NavAccess a = instance; if (a == null) return false;
+        int act = "back".equals(k) ? GLOBAL_ACTION_BACK : "home".equals(k) ? GLOBAL_ACTION_HOME : "recents".equals(k) ? GLOBAL_ACTION_RECENTS : 0;
+        return act != 0 && a.performGlobalAction(act);
+    }
+
+    private static float clamp(float v) { return Math.max(0f, Math.min(1f, v)); }
+
+    /**
      * Makes sure Android has this service switched on and connected. Called at every app start and whenever the
      * bar is needed but missing. Some Android builds drop or fail to reconnect the service after a restart, so
      * when it is not connected the setting is cleared and set again, which makes Android connect it afresh.

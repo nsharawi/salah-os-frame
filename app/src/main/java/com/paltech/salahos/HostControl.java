@@ -298,7 +298,7 @@ public class HostControl {
 
     static String quote(String v) { return "'" + v.replace("'", "'\\''") + "'"; }
 
-    /** op: status, scan, connect or forget. sec: open, owe, wep, wpa2 or wpa3. Poll wifiBusy() and read wifiResult(). */
+    /** op: status, scan, connect, forget or forgetall. sec: open, owe, wep, wpa2 or wpa3. Poll wifiBusy() and read wifiResult(). */
     @JavascriptInterface
     public void wifi(final String op, final String ssid, final String sec, final String pass) {
         if (!(trusted || local) || wifiBusy) return;
@@ -307,7 +307,8 @@ public class HostControl {
         if (FrameWifi.isOwner(act)) {
             if (!"status".equals(op) && !"scan".equals(op)
                     && !("connect".equals(op) && ssid != null && ssid.length() > 0 && sec != null && sec.matches("open|owe|wep|wpa2|wpa3"))
-                    && !("forget".equals(op) && ssid != null && ssid.length() > 0)) return;
+                    && !("forget".equals(op) && ssid != null && ssid.length() > 0)
+                    && !"forgetall".equals(op)) return;
             wifiBusy = true;
             wifiOut = "";
             new Thread(new Runnable() {
@@ -316,6 +317,8 @@ public class HostControl {
                         if ("status".equals(op)) wifiOut = FrameWifi.status(act);
                         else if ("scan".equals(op)) wifiOut = FrameWifi.scan(act);
                         else if ("connect".equals(op)) wifiOut = FrameWifi.connect(act, ssid, sec, pass);
+                        /* Settings › System › Reset options › Reset Wi-Fi: every saved network, forgotten */
+                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); wifiOut = "forgot all"; }
                         else wifiOut = FrameWifi.forget(act, ssid);
                         if ("connect".equals(op) && wifiOut.toLowerCase().contains("connected to")) markNetDone();
                     } catch (Throwable t) {

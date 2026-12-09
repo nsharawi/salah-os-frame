@@ -652,21 +652,22 @@ public class HostControl {
         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         act.runOnUiThread(() -> {
             try {
-                android.view.View v = act.mainWeb();
+                Engine en = act.mainEngine();
+                android.view.View v = en == null ? null : en.view();
                 int w = v == null ? 0 : v.getWidth(), h = v == null ? 0 : v.getHeight();
-                if (w > 0 && h > 0) {
-                    int tw = 384, th = Math.round(384f * h / w);
-                    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(tw, th, android.graphics.Bitmap.Config.ARGB_8888);
-                    android.graphics.Canvas c = new android.graphics.Canvas(b);
-                    c.scale(tw / (float) w, th / (float) h);
-                    v.draw(c);
-                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                    b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, bo);
-                    b.recycle();
-                    out[0] = android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
-                }
-            } catch (Throwable t) { Log.w("SalahOS", "snapshot failed", t); }
-            done.countDown();
+                if (w <= 0 || h <= 0) { done.countDown(); return; }
+                en.capture(384, Math.round(384f * h / w), b -> {
+                    try {
+                        if (b != null) {
+                            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, bo);
+                            b.recycle();
+                            out[0] = android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
+                        }
+                    } catch (Throwable t) { Log.w("SalahOS", "snapshot failed", t); }
+                    done.countDown();
+                });
+            } catch (Throwable t) { Log.w("SalahOS", "snapshot failed", t); done.countDown(); }
         });
         try { done.await(3, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { }
         return out[0];

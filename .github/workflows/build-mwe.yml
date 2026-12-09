@@ -1,0 +1,43 @@
+name: Build MWE APK (GeckoView)
+# The MWE-004 build (module :mwe): Salah OS with GeckoView inside. Test copies only for now: it lands on the
+# apk-mwe-test branch in 90 MB parts (GitHub's file limit) and never on the apk branch frames update from.
+on:
+  workflow_dispatch:
+    inputs:
+      web: { description: 'The web test build it opens (empty = the live site)', default: '' }
+  push:
+    branches: [mwe-gecko]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Build and sign
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/salahos.jks"
+            export KS_FILE="$RUNNER_TEMP/salahos.jks" KS_PASS="$KEYSTORE_PASS"
+          fi
+          WEB="${{ inputs.web }}"
+          gradle :mwe:assembleDebug --no-daemon --stacktrace -PvCode=$((5000 + GITHUB_RUN_NUMBER)) -PvName=1.0.m$GITHUB_RUN_NUMBER -Pweb="$WEB"
+      - name: Hold it on apk-mwe-test
+        run: |
+          mkdir -p /tmp/out && cp mwe/build/outputs/apk/debug/mwe-debug.apk /tmp/out/salah-os-mwe.apk
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git checkout --orphan apk-mwe-test
+          git rm -rfq .
+          split -b 90m -d /tmp/out/salah-os-mwe.apk salah-os-mwe.apk.part
+          sha256sum /tmp/out/salah-os-mwe.apk | cut -c1-64 > salah-os-mwe.sha256
+          echo "1.0.m$GITHUB_RUN_NUMBER ${GITHUB_SHA::7}" > version.txt
+          git add salah-os-mwe.apk.part* salah-os-mwe.sha256 version.txt
+          git commit -qm "MWE build $GITHUB_RUN_NUMBER ${GITHUB_SHA::7}"
+          git push -f origin apk-mwe-test

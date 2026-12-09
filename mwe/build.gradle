@@ -1,0 +1,57 @@
+// The MWE-004 build of Salah OS: the same app (same id, sources, assets and version line as :app), drawing its pages with
+// GeckoView carried inside the app (GeckoEngine) instead of the frame's own WebView, which on the MWE is Chrome 83.
+// Plan: claude/mwe-gecko-and-ble-build-plan.md (SalahOS project). Built by .github/workflows/build-mwe.yml.
+plugins { id 'com.android.application' }
+
+def vCodeProp = (project.findProperty('vCode') ?: '2').toString()
+def vNameProp = (project.findProperty('vName') ?: '1.0.1').toString()
+def webProp = (project.findProperty('web') ?: '').toString().replaceAll('[^A-Za-z0-9._-]', '')
+
+android {
+    namespace 'com.paltech.salahos'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.paltech.salahos'
+        minSdk 26
+        targetSdk 34
+        versionCode Integer.parseInt(vCodeProp)
+        versionName vNameProp
+        buildConfigField 'String', 'WEB', '"' + webProp + '"'
+        ndk { abiFilters 'armeabi-v7a' }   // the MWE-004 is 32-bit only
+    }
+    buildFeatures { buildConfig true }
+    sourceSets {
+        main {
+            manifest.srcFile '../app/src/main/AndroidManifest.xml'
+            java.srcDirs = ['../app/src/main/java', 'src/main/java']
+            res.srcDirs = ['../app/src/main/res']
+            assets.srcDirs = ['../app/src/main/assets', 'src/main/assets']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        salahos {
+            if (System.getenv('KS_FILE')) {
+                storeFile file(System.getenv('KS_FILE'))
+                storePassword System.getenv('KS_PASS')
+                keyAlias 'salahos'
+                keyPassword System.getenv('KS_PASS')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (System.getenv('KS_FILE')) signingConfig signingConfigs.salahos
+        }
+    }
+    lint { abortOnError false }
+}
+
+dependencies {
+    implementation 'dev.mobile:dadb:1.2.10'
+    // newest GeckoView that builds with AGP 8.5; moving the toolchain to AGP 9.1 lets it follow Firefox releases
+    implementation 'org.mozilla.geckoview:geckoview-armeabi-v7a:128.+'
+}

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 2,
+  "name": "Salah OS bridge",
+  "version": "1.0",
+  "description": "Gives the Salah OS pages the app's bridge (SalahFrame, Tech, SelfTest) and kept Quran recitations, in GeckoView.",
+  "browser_specific_settings": { "gecko": { "id": "bridge@salahos.com" } },
+  "permissions": ["webRequest", "webRequestBlocking", "https://app.salahos.com/*", "https://salah-os.web.app/*", "http://127.0.0.1/*"],
+  "background": { "scripts": ["bg.js"] },
+  "content_scripts": [{
+    "matches": ["https://app.salahos.com/*", "https://salah-os.web.app/*", "http://127.0.0.1/*"],
+    "js": ["bridge.js"],
+    "run_at": "document_start",
+    "all_frames": false
+  }]
+}

@@ -19,15 +19,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.webkit.RenderProcessGoneDetail;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.CookieManager;
-import android.webkit.WebStorage;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 /** Full-screen shell that shows https://app.salahos.com on the prayer frame. */
@@ -39,7 +30,8 @@ public class MainActivity extends Activity {
     private static final String OLD_URL = "https://salah-os.web.app/";
     private static final String PREFS = "frame", MOVED = "moved_to_app_salahos_com";
     private boolean moved() { return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(MOVED, false); }
-    private boolean ours(String u) { return u != null && (u.startsWith(HOME_URL) || u.startsWith(OLD_URL)); }
+    static boolean isOurs(String u) { return u != null && (u.startsWith(HOME_URL) || u.startsWith(OLD_URL)); }
+    private boolean ours(String u) { return isOurs(u); }
     private static final String OFFLINE_URL = "file:///android_asset/offline.html";
     /* The least the mark is held once the page is ready to be seen. The frame waits for the
        page's first paint rather than for the last of its resources, so this no longer has to
@@ -76,13 +68,15 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameLayout root;
-    private WebView web;
-    /* the display's view, for HostControl.snapshot() */
-    WebView mainWeb() { return web; }
+    /* what draws the display (Engine: Android's WebView, or GeckoView in the MWE build) */
+    private Engine engine;
+    private View web;
+    /* the display's engine, for HostControl.snapshot() */
+    Engine mainEngine() { return engine; }
     private HostControl host;
     private Tech tech;
     static volatile boolean resumed;
-    private WebView techView;
+    private Engine techView;
     private View restartView;
 
     /*
@@ -135,13 +129,7 @@ public class MainActivity extends Activity {
     /** Clears what the page keeps in the browser (its settings, cookies), for a factory reset. */
     void clearWebData() {
         runOnUiThread(new Runnable() {
-            @Override public void run() {
-                try { android.webkit.WebStorage.getInstance().deleteAllData(); } catch (Throwable ignored) { }
-                try {
-                    android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
-                    cm.removeAllCookies(null); cm.flush();
-                } catch (Throwable ignored) { }
-            }
+            @Override public void run() { if (engine != null) engine.clearAllData(); }
         });
     }
 
@@ -155,7 +143,7 @@ public class MainActivity extends Activity {
             }
         });
     }
-    private WebView selfTestView;
+    private Engine selfTestView;
     private SelfTest selfTest;
     /* the last good time, once a minute (Clock): restored after a power cut */
     private final Runnable clockTick = new Runnable() {
@@ -191,7 +179,7 @@ public class MainActivity extends Activity {
                would reload the page under someone typing a Wi-Fi password into it. Look again
                later instead. */
             if (host.netBusy() || !hasNetwork()) { ui.postDelayed(this, RETRY_MS); return; }
-            loadFailed = false; web.loadUrl(homeUrl());
+            loadFailed = false; engine.load(homeUrl());
         }
     };
 
@@ -247,37 +235,28 @@ public class MainActivity extends Activity {
         mark = getDrawable(R.drawable.window_logo);
         if (mark != null) getWindow().setBackgroundDrawable(mark);
 
-        web = new WebView(this);
-        /* The page's own colour, not black: the page fades up over the lightening backing, and a
-           black sheet behind it while it does would show through as a dark edge. */
-        web.setBackgroundColor(PAGE_BG);
-        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setSupportZoom(false);
-        s.setBuiltInZoomControls(false);
-        WebView.setWebContentsDebuggingEnabled(true);
         host = new HostControl(this);
         host.firstVolume();
         host.applySaved();
         tech = new Tech(this);
         selfTest = new SelfTest(this);
-        web.addJavascriptInterface(host, "SalahFrame");
-        web.setWebViewClient(new Client());
-        /* A service worker's own requests never reach the Client above; Android hands them to this one. So a kept Quran
-           recitation (/qa/...) is answered from the frame even when the site's service worker asks for it. */
-        try {
-            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
-                @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
-                    String u = request.getUrl().toString();
-                    if (ours(u) && u.contains("/qa/") && host != null) { WebResourceResponse r = host.quran.intercept(request); if (r != null) return r; }
-                    return null;
-                }
-            });
-        } catch (Throwable ignored) { }
+        engine = Engine.main(this, host, new Engine.Events() {
+            @Override public void started(String url) {
+                host.trusted = ours(url);
+                host.local = url != null && url.startsWith("file:///android_asset/");
+            }
+            /* A page out of this app is real whatever the site did; loadFailed only tells us
+               the site's own address came back as a failure. */
+            @Override public void visible(String url) { if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) showPage(); }
+            @Override public void finished(String url) { pageFinished(url); }
+            @Override public void failed() { goOffline(); }
+            @Override public void gone() { ui.post(new Runnable() { @Override public void run() { recreate(); } }); }
+        });
+        web = engine.view();
+        /* The page's own colour, not black: the page fades up over the lightening backing, and a
+           black sheet behind it while it does would show through as a dark edge. */
+        web.setBackgroundColor(PAGE_BG);
+        engine.expose(host, "SalahFrame");
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -298,7 +277,7 @@ public class MainActivity extends Activity {
            wizard is a file in this app, so when there is no network it goes up at once and the
            site is tried again in the background; the frame is on its first screen while it would
            otherwise still have been staring at black. */
-        if (hasNetwork()) web.loadUrl(homeUrl());
+        if (hasNetwork()) engine.load(homeUrl());
         else if (host.netDone()) {
             /* A frame that has been on Wi-Fi starts faster than its Wi-Fi does: the app is up a
                few seconds before the radio has rejoined. Going straight to the no-network screens
@@ -325,76 +304,31 @@ public class MainActivity extends Activity {
         selfTestFrom(getIntent());
     }
 
-    private class Client extends WebViewClient {
-        /* A Quran recitation kept on the frame plays from storage (QuranStore), with byte ranges;
-           anything else, or a surah not kept yet, goes to the network as before. */
-        @Override
-        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            String u = request.getUrl().toString();
-            if (ours(u) && u.contains("/qa/")) { WebResourceResponse r = host.quran.intercept(request); if (r != null) return r; }
-            return super.shouldInterceptRequest(view, request);
-        }
-
-        @Override
-        public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-            host.trusted = ours(url);
-            host.local = url != null && url.startsWith("file:///android_asset/");
-        }
-
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            String u = request.getUrl().toString();
-            return !(ours(u) || u.startsWith("file:///android_asset/"));
-        }
-
-        /* The first paint, which is when there is something worth showing. onPageFinished waits
-           for the last of the page's resources and can be a second or more later; by then the
-           frame has been holding the mark over a page that was ready all along. */
-        @Override
-        public void onPageCommitVisible(WebView view, String url) {
-            /* A page out of this app is real whatever the site did; loadFailed only tells us
-               the site's own address came back as a failure. */
-            if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) showPage();
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            if (url != null && url.startsWith("https://") && !loadFailed) {
-                offline = false;
-                /* the new address loaded with the settings handed over: open it directly from now on */
-                if (url.startsWith(HOME_URL) && !moved()) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(MOVED, true).apply();
-                /* The frame is on the network. The phone is still watching the setup page over
-                   the hotspot, so it stays up a little longer to show that it worked. */
-                if (host.hotspotUp() && joinedAt == 0) {
-                    joinedAt = android.os.SystemClock.elapsedRealtime();
-                    ui.removeCallbacks(dropWatch);
-                    ui.postDelayed(dropWatch, 3000);
-                }
-                /* The site has the code now and has opened the session with it; a reload later
-                   on is a different occasion and gets a code of its own. */
-                if (handoff) { handoff = false; host.pairUsed(); }
+    private void pageFinished(String url) {
+        if (url != null && url.startsWith("https://") && !loadFailed) {
+            offline = false;
+            /* the new address loaded with the settings handed over: open it directly from now on */
+            if (url.startsWith(HOME_URL) && !moved()) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(MOVED, true).apply();
+            /* The frame is on the network. The phone is still watching the setup page over
+               the hotspot, so it stays up a little longer to show that it worked. */
+            if (host.hotspotUp() && joinedAt == 0) {
+                joinedAt = android.os.SystemClock.elapsedRealtime();
+                ui.removeCallbacks(dropWatch);
+                ui.postDelayed(dropWatch, 3000);
             }
-            showPage();
+            /* The site has the code now and has opened the session with it; a reload later
+               on is a different occasion and gets a code of its own. */
+            if (handoff) { handoff = false; host.pairUsed(); }
         }
-
-        @Override
-        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) goOffline();
-        }
-
-        @Override
-        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            ui.post(new Runnable() { @Override public void run() { recreate(); } });
-            return true;
-        }
+        showPage();
     }
 
     private void waitForNetwork(final long until) {
         ui.postDelayed(new Runnable() {
             @Override public void run() {
                 if (web == null || isFinishing()) return;
-                if (usable()) { loadFailed = false; web.loadUrl(homeUrl()); }
-                else if (SystemClock.elapsedRealtime() >= until) { if (hasNetwork()) { loadFailed = false; web.loadUrl(homeUrl()); } else goOffline(); }
+                if (usable()) { loadFailed = false; engine.load(homeUrl()); }
+                else if (SystemClock.elapsedRealtime() >= until) { if (hasNetwork()) { loadFailed = false; engine.load(homeUrl()); } else goOffline(); }
                 else ui.postDelayed(this, 500);
             }
         }, 500);
@@ -418,7 +352,7 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         if (web == null || isFinishing()) { homing = false; return; }
                         long waited = SystemClock.elapsedRealtime() - from;
-                        if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; web.loadUrl(homeUrl()); }
+                        if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; engine.load(homeUrl()); }
                         else if (waited > 15000) homing = false;
                         else ui.postDelayed(this, 400);
                     }
@@ -445,11 +379,7 @@ public class MainActivity extends Activity {
     void resetWeb() {
         runOnUiThread(new Runnable() {
             @Override public void run() {
-                try {
-                    WebStorage.getInstance().deleteAllData();
-                    CookieManager.getInstance().removeAllCookies(null);
-                    if (web != null) { web.clearCache(true); web.clearHistory(); }
-                } catch (Throwable ignored) { }
+                if (engine != null) engine.clearAllData();
                 recreate();
             }
         });
@@ -477,7 +407,7 @@ public class MainActivity extends Activity {
         loadFailed = true;
         ui.removeCallbacks(retry);
         ui.postDelayed(retry, RETRY_MS);
-        web.loadUrl(OFFLINE_URL);
+        engine.load(OFFLINE_URL);
     }
 
     private void showPage() {
@@ -588,7 +518,7 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override public void run() {
                 loadFailed = false;
-                if (web != null) web.loadUrl(homeUrl());
+                if (engine != null) engine.load(homeUrl());
             }
         });
         /* If the site still will not load, the hotspot has done its job either way and must not
@@ -603,33 +533,24 @@ public class MainActivity extends Activity {
     void showTech() {
         if (techView != null) return;
         try {
-            WebView v = new WebView(this);
-            v.setBackgroundColor(Color.BLACK);
-            v.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            WebSettings ts = v.getSettings();
-            ts.setJavaScriptEnabled(true);
-            ts.setSupportZoom(false);
-            v.addJavascriptInterface(tech, "Tech");
-            v.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
-            });
-            root.addView(v, new FrameLayout.LayoutParams(
+            Engine v = Engine.overlay(this);
+            v.expose(tech, "Tech");
+            root.addView(v.view(), new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             techView = v;
-            v.loadUrl(TECH_URL);
+            v.load(TECH_URL);
         } catch (Throwable ignored) { techView = null; }
     }
 
     void hideTech() {
         if (techView == null) return;
-        WebView v = techView;
+        Engine v = techView;
         techView = null;
-        try { root.removeView(v); v.destroy(); } catch (Throwable ignored) { }
+        try { root.removeView(v.view()); v.destroy(); } catch (Throwable ignored) { }
     }
 
     void restartApp() {
-        if (web != null) web.clearCache(true);
+        if (engine != null) engine.clearCache();
         recreate();
     }
 
@@ -653,7 +574,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        web.onResume();
+        engine.resume();
         NavAccess.hide();
         if (Tech.isOpen(this)) { Tech.touch(this); if (techView == null) showTech(); else techView.reload(); }
         else hideTech();
@@ -676,32 +597,23 @@ public class MainActivity extends Activity {
         hideSelfTest();
         try {
             selfTest.begin(nonce);
-            WebView v = new WebView(this);
-            v.setBackgroundColor(Color.BLACK);
-            v.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            WebSettings ts = v.getSettings();
-            ts.setJavaScriptEnabled(true);
-            ts.setSupportZoom(false);
-            v.addJavascriptInterface(selfTest, "SelfTest");
-            v.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
-            });
-            root.addView(v, new FrameLayout.LayoutParams(
+            Engine v = Engine.overlay(this);
+            v.expose(selfTest, "SelfTest");
+            root.addView(v.view(), new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             selfTestView = v;
-            v.loadUrl(SELFTEST_URL + "#" + mode);
+            v.load(SELFTEST_URL + "#" + mode);
         } catch (Throwable ignored) { selfTestView = null; }
     }
 
     void hideSelfTest() {
         if (selfTest != null) selfTest.stopSound();
         if (selfTestView == null) return;
-        WebView v = selfTestView;
+        Engine v = selfTestView;
         selfTestView = null;
-        try { root.removeView(v); v.destroy(); } catch (Throwable ignored) { }
+        try { root.removeView(v.view()); v.destroy(); } catch (Throwable ignored) { }
     }
-    @Override protected void onPause() { resumed = false; web.onPause(); super.onPause(); }
+    @Override protected void onPause() { resumed = false; engine.pause(); super.onPause(); }
 
     /** Android's answer to remote support's live screen (ScreenCap). */
     @Override
@@ -718,7 +630,7 @@ public class MainActivity extends Activity {
         if (host != null) host.netEnd();
         hideTech();
         ScreenCap.stop(this);
-        if (web != null) { root.removeView(web); web.destroy(); }
+        if (engine != null) { root.removeView(web); engine.destroy(); }
         super.onDestroy();
     }
 }

@@ -895,6 +895,22 @@ public class HostControl {
         return o.toString();
     }
 
+    // ---- setup over Bluetooth (BleSetup) ------------------------------------------------------
+
+    /** Starts advertising "Salah OS Setup" for a phone to hand over the Wi-Fi. For a frame that cannot raise a hotspot (the MWE). */
+    @JavascriptInterface
+    public void bleBegin() {
+        if (!local || netDone()) return;
+        BleSetup.start(act, this, ssid -> act.onBleJoined(ssid));
+    }
+
+    /** {on, phone, code, state, joining}: whether it is advertising, whether a phone has connected, the 6 digits to show. */
+    @JavascriptInterface
+    public String bleInfo() { return local ? BleSetup.state() : "{}"; }
+
+    @JavascriptInterface
+    public void bleEnd() { if (local) BleSetup.stop(); }
+
     /** Takes the hotspot and the setup server down. Safe to call when neither is up. */
     @JavascriptInterface
     public void netEnd() {

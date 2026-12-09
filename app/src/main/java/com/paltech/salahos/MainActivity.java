@@ -506,6 +506,20 @@ public class MainActivity extends Activity {
         @Override public void run() { host.netEnd(); }
     };
 
+    /** The phone sent the Wi-Fi over Bluetooth and the frame joined it: the site, at once. No hotspot to share or drop. */
+    void onBleJoined(String ssid) {
+        host.markNetDone();
+        handoff = true;
+        host.note("joined", "a network from the phone over Bluetooth");
+        ui.postDelayed(BleSetup::stop, 4000);   /* time for the phone to read "joined" and the pair code */
+        ui.post(new Runnable() {
+            @Override public void run() {
+                loadFailed = false;
+                if (engine != null) engine.load(homeUrl());
+            }
+        });
+    }
+
     /** The phone sent a network and the frame joined it: try the site again straight away. */
     void onHotspotJoined() {
         host.markNetDone();

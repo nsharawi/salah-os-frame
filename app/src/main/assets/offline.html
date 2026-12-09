@@ -233,6 +233,11 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       </div>
       <p class="s" id="live"><svg class="mini" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18"/></svg><span id="livet"></span></p>
     </div>
+    <!-- setup over Bluetooth, for a frame that cannot raise a hotspot: a code to the phone's page -->
+    <div class="codebox" id="bbox" hidden>
+      <div class="qr" id="bqr"></div>
+      <div class="qcap" id="bcap" dir="ltr"></div>
+    </div>
     <div class="codebox" id="cbox" hidden>
       <div class="code" id="code"></div>
       <div class="codecap" id="codecap"></div>
@@ -335,7 +340,9 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Cancel': 'إلغاء',
     'Start over': 'البدء من جديد',
     'Back': 'رجوع',
-    'Choose another network': 'اختر شبكة أخرى'
+    'Choose another network': 'اختر شبكة أخرى',
+    'Scan the code with your Android phone, then tap Connect.': 'امسح الرمز بهاتف Android، ثم اضغط «اتصال».',
+    'Enter this code on your phone': 'أدخل هذا الرمز في هاتفك'
   };
   var F = window.SalahFrame, lang = '', chosen = 'en', shown = '', shownCode = '';
   var OWNED = false, TICK = 0, FROMHOT = false;   /* phone setup: set before the first screen can call begin() */
@@ -459,7 +466,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     id('hh').textContent = t('Phone connected');
     id('hp').textContent = t('Authenticate the connection with your phone');
     id('codecap').textContent = t('Verification code');
-    id('hsteps').hidden = true; id('cbox').hidden = false;
+    id('hsteps').hidden = true; id('cbox').hidden = false; id('bbox').hidden = true;
     id('hwifi').hidden = true; id('hover').hidden = false;
     screen('hot');
   }
@@ -647,6 +654,37 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     screen('wait');
   }
 
+  /*
+     A frame that cannot raise a hotspot of its own (the MWE: Android 11, not the device owner) takes the
+     Wi-Fi over Bluetooth instead. The same screen as the hotspot's: a code for the phone's camera, which
+     opens app.salahos.com/ble in Chrome; then the six figures once the phone has connected, as before;
+     then the network being joined. Returns false when this frame has no Bluetooth to offer either.
+  */
+  var BLE = false;
+  function bleTick() {
+    if (!F || !F.bleBegin) return false;
+    if (!BLE) { BLE = true; try { F.bleBegin(); } catch (e) { } }
+    var b; try { b = JSON.parse(F.bleInfo()); } catch (e) { return false; }
+    if (!b.on) return false;
+    if (b.state === 'joining' || b.state === 'joined') { stage(b.state === 'joined' ? 'Connected' : 'Connecting to', b.state === 'joined' ? t('Salah OS is starting.') : (b.joining || ''), b.state === 'joined', b.state !== 'joined'); return true; }
+    if (b.state === 'failed') { stage('Phone connected', t('That did not work. Try again on your phone.'), false); return true; }
+    if (b.phone && b.code) {
+      showCode(b.code);
+      id('hp').textContent = t('Enter this code on your phone');
+      id('hover').hidden = true;
+      return true;
+    }
+    var url = 'https://app.salahos.com/ble' + (lang === 'ar' ? '?hl=ar' : '');
+    if (id('bqr').getAttribute('data-u') !== url && window.SalahQR) { id('bqr').innerHTML = SalahQR.svg(url); id('bqr').setAttribute('data-u', url); }
+    id('bcap').textContent = 'app.salahos.com/ble';
+    id('hh').textContent = t('Set up from your phone');
+    id('hp').textContent = t('Scan the code with your Android phone, then tap Connect.');
+    id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false;
+    id('hwifi').hidden = true; id('hover').hidden = true;
+    screen('hot');
+    return true;
+  }
+
   function tick() {
     var d;
     try { d = JSON.parse(F.netInfo()); } catch (e) { return; }
@@ -704,11 +742,12 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       id('hs3b').textContent = t('Opens automatically on iPhone, or tap the Wi-Fi notification on Android');
       id('ssid').textContent = d.ssid;
       id('livet').textContent = t(LIVE[d.state] || 'Waiting for your phone');
-      id('hsteps').hidden = false; id('cbox').hidden = true;
+      id('hsteps').hidden = false; id('cbox').hidden = true; id('bbox').hidden = true;
       id('hwifi').hidden = !OWNED; id('hover').hidden = true;
       screen('hot');
       return;
     }
+    if (d.phase === 'error' && !OWNED && bleTick()) return;
     screen('wait');
     var why = id('why');
     if (d.phase === 'error' && OWNED) { ownList(); return; }

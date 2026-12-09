@@ -24,12 +24,24 @@ import java.util.UUID;
    characteristic: a phone writes text to it (as it would the Wi-Fi name and password), the frame logs it
    (tag SalahBLE) and answers on the same characteristic. No Wi-Fi is joined; this only proves the link. */
 final class BlePoc {
+    /* one field of a WIFI: string; \; \: \\ are escaped characters */
+    static String field(String s, String k) {
+        StringBuilder b = new StringBuilder(); boolean on = false;
+        for (int i = 5; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!on) { if (s.startsWith(k + ":", i) && (i == 5 || s.charAt(i - 1) == ';')) { on = true; i += k.length(); } continue; }
+            if (c == '\\' && i + 1 < s.length()) { b.append(s.charAt(++i)); continue; }
+            if (c == ';') break;
+            b.append(c);
+        }
+        return b.toString();
+    }
     static final UUID SERVICE = UUID.fromString("5a1a0001-5a1a-4f53-9a00-5a1a05000001");
     static final UUID CHAR = UUID.fromString("5a1a0002-5a1a-4f53-9a00-5a1a05000001");
     static final String T = "SalahBLE";
     static BluetoothGattServer server;
 
-    static void start(Context c) {
+    static void start(final Context c) {
         try {
             BluetoothManager m = (BluetoothManager) c.getSystemService(Context.BLUETOOTH_SERVICE);
             BluetoothAdapter a = m == null ? null : m.getAdapter();
@@ -56,10 +68,20 @@ final class BlePoc {
                 }
                 @Override public void onCharacteristicWriteRequest(BluetoothDevice d, int id, BluetoothGattCharacteristic x,
                         boolean prep, boolean needResp, int off, byte[] v) {
-                    String s = new String(v, StandardCharsets.UTF_8);
-                    Log.i(T, "received " + v.length + " bytes: " + s);
-                    ch.setValue(("got: " + s).getBytes(StandardCharsets.UTF_8));
+                    final String s = new String(v, StandardCharsets.UTF_8);
                     if (needResp) server.sendResponse(d, id, BluetoothGatt.GATT_SUCCESS, off, v);
+                    if (s.startsWith("WIFI:")) {          /* the Wi-Fi QR format: WIFI:S:<name>;T:<WPA|WEP|nopass>;P:<password>;; */
+                        Log.i(T, "received Wi-Fi details for " + field(s, "S"));
+                        ch.setValue(("joining " + field(s, "S")).getBytes(StandardCharsets.UTF_8));
+                        new Thread(() -> {
+                            String r = WifiJoin.join(c, field(s, "S"), field(s, "T"), field(s, "P"));
+                            Log.i(T, "wifi: " + r);
+                            ch.setValue(r.getBytes(StandardCharsets.UTF_8));
+                        }).start();
+                    } else {
+                        Log.i(T, "received " + v.length + " bytes: " + s);
+                        ch.setValue(("got: " + s).getBytes(StandardCharsets.UTF_8));
+                    }
                 }
             });
             server.addService(svc);

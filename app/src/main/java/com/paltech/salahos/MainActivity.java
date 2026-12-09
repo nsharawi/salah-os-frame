@@ -205,8 +205,16 @@ public class MainActivity extends Activity {
             || (Build.BOARD != null && Build.BOARD.toLowerCase().contains("rk3326"))
             || (Build.HARDWARE != null && Build.HARDWARE.toLowerCase().contains("rk3326"));
 
+    /* For trying the GPU again on the bench without a new build:
+         adb shell settings put global salah_webview_render gpu        (then restart the app)
+         adb shell settings delete global salah_webview_render         (back to software)
+       Read at start; only frames that would otherwise render in software look at it. */
     static void tuneForFrame(WebView v) {
-        if (SOFTWARE_WEBVIEW && v != null) v.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        if (!SOFTWARE_WEBVIEW || v == null) return;
+        String r = null;
+        try { r = android.provider.Settings.Global.getString(v.getContext().getContentResolver(), "salah_webview_render"); } catch (Throwable ignored) { }
+        if ("gpu".equals(r)) { v.setLayerType(View.LAYER_TYPE_HARDWARE, null); android.util.Log.i("SalahOS", "WebView: GPU (bench setting)"); }
+        else v.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
     }
 
     /* The MWE's WebView is Chromium 83; flexbox gap landed in 84, so any `display:flex; gap:...`

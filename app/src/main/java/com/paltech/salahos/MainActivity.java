@@ -241,8 +241,41 @@ public class MainActivity extends Activity {
       + "var n=0,iv=setInterval(function(){run();if(++n>15)clearInterval(iv);},300);"
       + "})();";
 
+    /* WebView 83 (MWE) predates Chromium 87, where the logical *inset* properties landed
+       (inset-inline-start/end, the inset-inline/padding-inline shorthands). display.css positions
+       every corner of the display with them, so on 83 they're dropped and the clock, weather,
+       footer, tiles etc. all collapse to the default position and pile up. This injects physical
+       left/right fallbacks, keyed by [dir] so Arabic (RTL) stays correct, inside an
+       `@supports not (inset-inline-start)` block — a WebView that honours the logical properties
+       (the Onn's 106) skips the whole block, so it's a no-op everywhere but here. The identical
+       block belongs in display.css long-term; this is the MWE-only delivery until then. */
+    private static final String POS_FIX =
+        "(function(){if(document.getElementById('pf83css'))return;try{"
+      + "var s=document.createElement('style');s.id='pf83css';s.textContent="
+      + "'@supports not (inset-inline-start:0px){"
+      + "[dir=ltr] .clock{left:48px}[dir=rtl] .clock{right:48px}"
+      + "[dir=ltr] .weather{right:48px}[dir=rtl] .weather{left:48px}"
+      + "[dir=ltr] .place{left:48px}[dir=rtl] .place{right:48px}"
+      + "[dir=ltr] .sun{right:48px}[dir=rtl] .sun{left:48px}"
+      + "[dir=ltr] .next{left:48px}[dir=rtl] .next{right:48px}"
+      + ".tiles{left:48px;right:48px}.evs{left:48px;right:48px}"
+      + "[dir=ltr] .label{left:48px}[dir=rtl] .label{right:48px}"
+      + "[dir=ltr] .bigname{left:48px}[dir=rtl] .bigname{right:48px}"
+      + "[dir=ltr] .pill{left:48px;padding-left:32px;padding-right:32px}"
+      + "[dir=rtl] .pill{right:48px;padding-left:32px;padding-right:32px}"
+      + "[dir=ltr] .ring{right:56px}[dir=rtl] .ring{left:56px}"
+      + "[dir=ltr] .fin-name{right:56px}[dir=rtl] .fin-name{left:56px}"
+      + "[dir=ltr] .fin-card{right:48px}[dir=rtl] .fin-card{left:48px}"
+      + "[dir=ltr] .ring.fin-ring{left:56px;right:auto}[dir=rtl] .ring.fin-ring{right:56px;left:auto}"
+      + ".snd{left:0;right:0;margin-left:auto;margin-right:auto;padding-left:20px;padding-right:20px}"
+      + "}';"
+      + "(document.head||document.documentElement).appendChild(s);}catch(e){}})();";
+
     void patchOldWebView(WebView v) {
-        if (SOFTWARE_WEBVIEW && v != null) try { v.evaluateJavascript(GAP_FIX, null); } catch (Throwable ignored) { }
+        if (SOFTWARE_WEBVIEW && v != null) try {
+            v.evaluateJavascript(POS_FIX, null);
+            v.evaluateJavascript(GAP_FIX, null);
+        } catch (Throwable ignored) { }
     }
 
     @Override

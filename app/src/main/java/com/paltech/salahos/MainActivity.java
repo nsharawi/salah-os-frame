@@ -205,16 +205,18 @@ public class MainActivity extends Activity {
             || (Build.BOARD != null && Build.BOARD.toLowerCase().contains("rk3326"))
             || (Build.HARDWARE != null && Build.HARDWARE.toLowerCase().contains("rk3326"));
 
-    /* For trying the GPU again on the bench without a new build:
-         adb shell settings put global salah_webview_render gpu        (then restart the app)
-         adb shell settings delete global salah_webview_render         (back to software)
-       Read at start; only frames that would otherwise render in software look at it. */
+    /* GPU by default again (9 Dec 2026). Software rendering was chosen when the page's layout
+       was collapsing on WebView 83 and the GPU ran out of tile memory painting it. With the layout
+       fallbacks in and the screen at density 160, the GPU draws every screen without a single
+       tile-memory warning, at about 25 ms a frame where software took 150 ms. Software stays as a
+       bench switch, in case a screen ever paints wrong:
+         adb shell settings put global salah_webview_render software   (then restart the app)
+         adb shell settings delete global salah_webview_render         (back to the GPU)  */
     static void tuneForFrame(WebView v) {
         if (!SOFTWARE_WEBVIEW || v == null) return;
         String r = null;
         try { r = android.provider.Settings.Global.getString(v.getContext().getContentResolver(), "salah_webview_render"); } catch (Throwable ignored) { }
-        if ("gpu".equals(r)) { v.setLayerType(View.LAYER_TYPE_HARDWARE, null); android.util.Log.i("SalahOS", "WebView: GPU (bench setting)"); }
-        else v.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        if ("software".equals(r)) { v.setLayerType(View.LAYER_TYPE_SOFTWARE, null); android.util.Log.i("SalahOS", "WebView: software (bench setting)"); }
     }
 
     /* The MWE's WebView is Chromium 83; flexbox gap landed in 84, so any `display:flex; gap:...`

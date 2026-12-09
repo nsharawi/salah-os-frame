@@ -22,7 +22,9 @@ jobs:
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
           git checkout --orphan apk-gecko
           git rm -rfq .
-          cp /tmp/out/salah-gecko.apk .
-          git add salah-gecko.apk
+          # over GitHub's 100 MB file limit, so it's kept in 90 MB parts: cat salah-gecko.apk.part* > salah-gecko.apk
+          split -b 90m -d /tmp/out/salah-gecko.apk salah-gecko.apk.part
+          sha256sum /tmp/out/salah-gecko.apk | cut -c1-64 > salah-gecko.sha256
+          git add salah-gecko.apk.part* salah-gecko.sha256
           git commit -qm "GeckoView test $GITHUB_RUN_NUMBER"
           git push -f origin apk-gecko

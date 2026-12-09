@@ -8,6 +8,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 
+import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
 import org.mozilla.geckoview.GeckoRuntimeSettings;
 import org.mozilla.geckoview.GeckoSession;
@@ -33,6 +34,12 @@ public class GeckoActivity extends Activity {
             runtime = GeckoRuntime.create(getApplicationContext(), s);
         }
         session = new GeckoSession();
+        /* a prayer frame plays the adhan on its own: allow sound (and anything else a page asks) without a tap first */
+        session.setPermissionDelegate(new GeckoSession.PermissionDelegate() {
+            @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession s, ContentPermission p) {
+                return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
+            }
+        });
         session.open(runtime);
         view.setSession(session);
         BlePoc.start(getApplicationContext());   // Bluetooth setup proof of concept (logs to tag SalahBLE)

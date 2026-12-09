@@ -35,6 +35,7 @@ public class GeckoActivity extends Activity {
         session = new GeckoSession();
         session.open(runtime);
         view.setSession(session);
+        BlePoc.start(getApplicationContext());   // Bluetooth setup proof of concept (logs to tag SalahBLE)
         final String url = target(getIntent());
         runtime.getWebExtensionController()
             .ensureBuiltIn("resource://android/assets/ext/", "salah-gecko-poc@paltechz.com")

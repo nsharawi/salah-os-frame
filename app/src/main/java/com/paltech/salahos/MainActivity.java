@@ -209,6 +209,42 @@ public class MainActivity extends Activity {
         if (SOFTWARE_WEBVIEW && v != null) v.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
     }
 
+    /* The MWE's WebView is Chromium 83; flexbox gap landed in 84, so any `display:flex; gap:...`
+       lays out with no spacing and columns overlap. This re-creates the gap as child margins, but
+       ONLY where the running WebView has no native gap support (supportsGap() short-circuits on the
+       Onn's newer WebView), and ONLY on software-rendered frames. Logical margins so Arabic (RTL)
+       flips correctly. A MutationObserver keeps it applied as the site renders. One build, every
+       frame: a WebView that already honours gap does nothing. */
+    private static final String GAP_FIX =
+        "(function(){"
+      + "if(window.__gapfix==='ok')return;"
+      + "function px(v){v=parseFloat(v);return isNaN(v)?0:v;}"
+      + "function fix(el){if(el.__gf)return;var cs=getComputedStyle(el),d=cs.display;"
+      + "if(d!=='flex'&&d!=='inline-flex')return;var cg=px(cs.columnGap),rg=px(cs.rowGap);"
+      + "if(!cg&&!rg)return;el.__gf=1;var dir=cs.flexDirection||'row',"
+      + "wrap=(cs.flexWrap||'').indexOf('wrap')>-1,k=el.children;"
+      + "for(var i=0;i<k.length;i++){var st=k[i].style;"
+      + "if(dir.indexOf('row')===0){if(i>0&&cg)st.marginInlineStart=cg+'px';if(wrap&&rg)st.marginBottom=rg+'px';}"
+      + "else{if(i>0&&rg)st.marginTop=rg+'px';if(wrap&&cg)st.marginInlineEnd=cg+'px';}}}"
+      + "function run(){try{var a=document.querySelectorAll('*');for(var i=0;i<a.length;i++)fix(a[i]);}catch(e){}}"
+      + "function sup(){try{var f=document.createElement('div');"
+      + "f.style.cssText='display:flex;gap:1px;position:absolute;visibility:hidden';"
+      + "var x=document.createElement('div'),y=document.createElement('div');"
+      + "x.style.width='0';y.style.width='0';f.appendChild(x);f.appendChild(y);"
+      + "(document.body||document.documentElement).appendChild(f);"
+      + "var ok=f.scrollWidth>0;f.parentNode.removeChild(f);return ok;}catch(e){return true;}}"
+      + "if(window.__gapfix==='on'){run();return;}"
+      + "if(sup()){window.__gapfix='ok';return;}"
+      + "window.__gapfix='on';run();"
+      + "try{var t,mo=new MutationObserver(function(){clearTimeout(t);t=setTimeout(run,120);});"
+      + "mo.observe(document.documentElement,{childList:true,subtree:true});}catch(e){}"
+      + "var n=0,iv=setInterval(function(){run();if(++n>15)clearInterval(iv);},300);"
+      + "})();";
+
+    void patchOldWebView(WebView v) {
+        if (SOFTWARE_WEBVIEW && v != null) try { v.evaluateJavascript(GAP_FIX, null); } catch (Throwable ignored) { }
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -370,6 +406,7 @@ public class MainActivity extends Activity {
             /* A page out of this app is real whatever the site did; loadFailed only tells us
                the site's own address came back as a failure. */
             if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) showPage();
+            patchOldWebView(view);
         }
 
         @Override
@@ -390,6 +427,7 @@ public class MainActivity extends Activity {
                 if (handoff) { handoff = false; host.pairUsed(); }
             }
             showPage();
+            patchOldWebView(view);
         }
 
         @Override

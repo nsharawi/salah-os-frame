@@ -232,7 +232,7 @@ public class MainActivity extends Activity {
       + "function fix(el){if(el.__gf)return;var cs=getComputedStyle(el),d=cs.display;"
       + "if(d!=='flex'&&d!=='inline-flex')return;var cg=px(cs.columnGap),rg=px(cs.rowGap);"
       + "if(!cg&&!rg)return;el.__gf=1;var dir=cs.flexDirection||'row',"
-      + "wrap=(cs.flexWrap||'').indexOf('wrap')>-1,k=el.children;"
+      + "wrap=(cs.flexWrap||'').indexOf('wrap')===0,k=el.children;"
       + "for(var i=0;i<k.length;i++){var st=k[i].style;"
       + "if(dir.indexOf('row')===0){if(i>0&&cg)st.marginInlineStart=cg+'px';if(wrap&&rg)st.marginBottom=rg+'px';}"
       + "else{if(i>0&&rg)st.marginTop=rg+'px';if(wrap&&cg)st.marginInlineEnd=cg+'px';}}}"

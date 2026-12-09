@@ -3,7 +3,8 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories { google(); mavenCentral() }
+    repositories { google(); mavenCentral(); maven { url 'https://maven.mozilla.org/maven2/' } }
 }
 rootProject.name = "SalahOS"
 include ':app'
+include ':gecko'   // GeckoView proof of concept for the MWE (branch gecko-poc); not part of the frame app

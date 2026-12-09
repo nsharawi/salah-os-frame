@@ -1,0 +1,7 @@
+{
+  "manifest_version": 2,
+  "name": "Salah OS Gecko test",
+  "version": "0.1",
+  "browser_specific_settings": { "gecko": { "id": "salah-gecko-poc@paltechz.com" } },
+  "content_scripts": [{ "matches": ["https://app.salahos.com/*"], "js": ["content.js"], "run_at": "document_start" }]
+}

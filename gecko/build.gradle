@@ -1,0 +1,22 @@
+// Proof of concept: our site in GeckoView (Mozilla's engine, carried inside the app) instead of the
+// device's own WebView, to see it on the MWE-004 whose system WebView is Chrome 83. A separate app
+// (its own package) so it sits beside Salah OS and replaces nothing.
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.paltech.salahos.gecko'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.paltech.salahos.gecko'
+        minSdk 26
+        targetSdk 34
+        versionCode Integer.parseInt((project.findProperty('vCode') ?: '1').toString())
+        versionName (project.findProperty('vName') ?: '0.1').toString()
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { abortOnError false }
+}
+dependencies {
+    // GeckoView release channel, 32-bit ARM (the MWE) and 64-bit ARM (the Onn)
+    implementation 'org.mozilla.geckoview:geckoview-armeabi-v7a:+'
+}

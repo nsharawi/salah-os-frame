@@ -1,0 +1,28 @@
+name: Build GeckoView test
+# The GeckoView proof of concept (module :gecko) for the MWE-004. Its own app id; never published to frames.
+on:
+  push:
+    branches: [gecko-poc]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Build
+        run: gradle :gecko:assembleDebug --no-daemon --stacktrace -PvCode=$GITHUB_RUN_NUMBER -PvName=0.$GITHUB_RUN_NUMBER
+      - name: Hold the APK on the apk-gecko branch
+        run: |
+          mkdir -p /tmp/out && cp gecko/build/outputs/apk/debug/gecko-debug.apk /tmp/out/salah-gecko.apk
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git checkout --orphan apk-gecko
+          git rm -rfq .
+          cp /tmp/out/salah-gecko.apk .
+          git add salah-gecko.apk
+          git commit -qm "GeckoView test $GITHUB_RUN_NUMBER"
+          git push -f origin apk-gecko

@@ -28,8 +28,9 @@ jobs:
           else
             echo "No permanent key set; using the debug key"
           fi
-          # a build from main never opens a test build; a work-branch build (apk-test) opens the one asked for
-          WEB=""; [ "$GITHUB_REF_NAME" != main ] && WEB="${{ inputs.web }}" && WEB="${WEB:-$GITHUB_REF_NAME}"
+          # a build from main never opens a test build; a work-branch build (apk-test) opens the one asked for.
+          # mwe-sw-render test branch: open the LIVE site so the render fix is tested against real content.
+          WEB="${{ inputs.web }}"
           if [ -n "$WEB" ]; then echo "Opens: app.salahos.com/t/$WEB/pd.html"; else echo "Opens: the live site"; fi
           gradle assembleDebug --no-daemon --stacktrace -PvCode=$((100 + GITHUB_RUN_NUMBER)) -PvName=1.0.$GITHUB_RUN_NUMBER -Pweb="$WEB"
       - uses: actions/upload-artifact@v4

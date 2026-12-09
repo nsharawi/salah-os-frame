@@ -11,6 +11,7 @@ import android.animation.ValueAnimator;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -195,6 +196,19 @@ public class MainActivity extends Activity {
         }
     };
 
+    /* Some frames (the RK3326 MWE-004) have a tiny GPU tile budget; the old WebView there runs out
+       of compositor tile memory and the page fails to paint (blank/jumbled). On those frames only,
+       render the WebView in software — it sidesteps the GPU tile limit. GPU frames (Onn) are left
+       exactly as they were. Matched on the device, so one build serves every frame. */
+    private static final boolean SOFTWARE_WEBVIEW =
+            "MWE-004".equals(Build.MODEL)
+            || (Build.BOARD != null && Build.BOARD.toLowerCase().contains("rk3326"))
+            || (Build.HARDWARE != null && Build.HARDWARE.toLowerCase().contains("rk3326"));
+
+    static void tuneForFrame(WebView v) {
+        if (SOFTWARE_WEBVIEW && v != null) v.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -248,6 +262,7 @@ public class MainActivity extends Activity {
         if (mark != null) getWindow().setBackgroundDrawable(mark);
 
         web = new WebView(this);
+        tuneForFrame(web);
         /* The page's own colour, not black: the page fades up over the lightening backing, and a
            black sheet behind it while it does would show through as a dark edge. */
         web.setBackgroundColor(PAGE_BG);
@@ -609,6 +624,7 @@ public class MainActivity extends Activity {
             WebSettings ts = v.getSettings();
             ts.setJavaScriptEnabled(true);
             ts.setSupportZoom(false);
+            tuneForFrame(v);
             v.addJavascriptInterface(tech, "Tech");
             v.setWebViewClient(new WebViewClient() {
                 @Override
@@ -682,6 +698,7 @@ public class MainActivity extends Activity {
             WebSettings ts = v.getSettings();
             ts.setJavaScriptEnabled(true);
             ts.setSupportZoom(false);
+            tuneForFrame(v);
             v.addJavascriptInterface(selfTest, "SelfTest");
             v.setWebViewClient(new WebViewClient() {
                 @Override

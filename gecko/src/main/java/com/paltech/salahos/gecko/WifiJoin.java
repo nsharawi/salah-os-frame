@@ -8,7 +8,6 @@ import android.net.wifi.WifiNetworkSuggestion;
 import android.os.SystemClock;
 import android.util.Log;
 
-import java.util.Collections;
 
 /* Proof only: join the Wi-Fi that arrived over Bluetooth, the way the frame app does (addNetwork), and if
    Android refuses that to an app that isn't device owner, by a network suggestion. Answers what happened. */
@@ -31,13 +30,20 @@ final class WifiJoin {
                 w.removeNetwork(id);
                 return "failed: could not join " + ssid + " (wrong password?)";
             }
+            /* Android 11 won't let an app that isn't device owner add a network itself. It will show its own
+               "Save this network?" sheet on the frame (ACTION_WIFI_ADD_NETWORKS): one tap on Save, and the
+               network is the owner's own, joined at once. */
             WifiNetworkSuggestion.Builder b = new WifiNetworkSuggestion.Builder().setSsid(ssid);
             if (!open) b.setWpa2Passphrase(pass);
-            int r = w.addNetworkSuggestions(Collections.singletonList(b.build()));
-            Log.i(BlePoc.T, "addNetworkSuggestions -> " + r);
-            if (r != WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) return "failed: Android refused the network (" + r + ")";
-            if (wait(w, ssid)) return "joined " + ssid + " (suggestion)";
-            return "saved " + ssid + " as a suggestion; not joined yet (Android may ask on the frame)";
+            java.util.ArrayList<WifiNetworkSuggestion> list = new java.util.ArrayList<>();
+            list.add(b.build());
+            android.content.Intent in = new android.content.Intent(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS)
+                .putParcelableArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST, list)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(in);
+            Log.i(BlePoc.T, "asked the frame to save " + ssid);
+            for (int i = 0; i < 4; i++) if (wait(w, ssid)) return "joined " + ssid + " (saved on the frame)";
+            return "not joined: tap Save on the frame (" + ssid + ")";
         } catch (Throwable t) { return "failed: " + t; }
     }
 

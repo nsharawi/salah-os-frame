@@ -392,6 +392,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Scan with your phone’s camera': 'امسحه بكاميرا هاتفك',
     'Scan with your phone’s camera, or go to': 'امسحه بكاميرا هاتفك، أو افتح',
     'Connected to Wi-Fi': 'تم الاتصال بالواي فاي',
+    'This takes a few seconds.': 'يستغرق ذلك بضع ثوانٍ.',
     'Finish choosing your masjid and how it looks and sounds on your phone.': 'أكمل من هاتفك اختيار مسجدك وشكل الجهاز وصوته.',
     'Paired with your phone': 'تم الاقتران بهاتفك',
     'Next, choose your Wi-Fi on your phone.': 'التالي: اختر شبكة الواي فاي من هاتفك.',
@@ -778,11 +779,11 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       if (!CHIMED.done) { CHIMED.done = 1; chime(3); }
       bstage('Connected to Wi-Fi', t('Finish choosing your masjid and how it looks and sounds on your phone.'), 'tick'); return true;
     }
-    if (b.state === 'joining') { bstage('Connecting to', (b.joining || '') + '…', 'spin', true); return true; }
+    if (b.state === 'joining') { bstage(t('Connecting to') + ' ' + (b.joining || '') + '…', t('This takes a few seconds.'), 'spin'); return true; }
     if (b.phone && b.unlocked) {
       if (!MATCHED) { MATCHED = Date.now(); chime(2); }
       if (Date.now() - MATCHED < 2500) { bstage('Paired with your phone', t('Next, choose your Wi-Fi on your phone.'), 'tick'); return true; }
-      if (b.lastFail) { bstage(t('Couldn’t connect to') + ' ' + b.lastFail, t('Check your phone to re-enter the Wi-Fi password.'), 'err'); return true; }
+      if (b.lastFail) { bstage(t('Couldn’t connect to') + ' ' + b.lastFail, t('Check your phone to re-enter the Wi-Fi password.'), 'errc'); return true; }
       if (b.picked) { bstage('Waiting for Wi-Fi password…', b.picked, 'emblem', true); return true; }
       bstage('Choose a Wi-Fi network on your phone', t('The networks this device can see are on your phone.'), 'emblem'); return true;
     }

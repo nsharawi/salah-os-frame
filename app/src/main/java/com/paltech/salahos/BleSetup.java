@@ -107,7 +107,7 @@ final class BleSetup {
         JSONObject o = new JSONObject();
         BleSetup b = on;
         try {
-            o.put("on", b != null);
+            o.put("on", b != null); if (b != null) o.put("fp", b.fp);
             if (b != null) { o.put("phone", b.phone); o.put("code", b.phone && b.comparing ? b.code : ""); o.put("comparing", b.comparing); o.put("noscan", b.noscan); o.put("picked", b.picked); o.put("lastFail", b.lastFail); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); o.put("unlocked", b.unlocked); }
         } catch (Throwable ignored) { }
         return o.toString();
@@ -156,10 +156,20 @@ final class BleSetup {
         Log.i(T, "Bluetooth setup closed");
     }
 
+    /* One QR code (Dean, Dec 2026): the welcome QR carries a fingerprint of this key pair (fp), so the phone that scanned
+       it knows it reached this frame and needs no second scan or code to compare. The key pair stays while that QR is up
+       and changes when an attempt fails or is turned down (the QR changes with it); each hello gets a fresh nonce, so each
+       attempt still derives its own key and figures. */
+    private volatile String fp = "";
     private void newSession() throws Exception {
         KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
         g.initialize(new ECGenParameterSpec("secp256r1"));
         keys = g.generateKeyPair();
+        byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(raw((ECPublicKey) keys.getPublic()));
+        fp = Base64.encodeToString(Arrays.copyOf(h, 16), Base64.NO_WRAP | Base64.URL_SAFE | Base64.NO_PADDING);
+        freshAttempt();
+    }
+    private void freshAttempt() {
         nonce = new byte[16];
         SecureRandom r = new SecureRandom();
         r.nextBytes(nonce);
@@ -178,7 +188,7 @@ final class BleSetup {
                    A GATT value holds at most 512 bytes, so the weakest networks are left off when the list is long. */
                 /* Every attempt starts with a hello and gets a code of its own (Dean, Dec 2026): never the code
                    of the try before. "scan" is the same attempt looking again, so it keeps its code. */
-                if ("hello".equals(t)) newSession();
+                if ("hello".equals(t)) freshAttempt();
                 phone = true; state = ""; joining = ""; failed = false;
                 reply(new JSONObject().put("t", "wait"));
                 new Thread(() -> {

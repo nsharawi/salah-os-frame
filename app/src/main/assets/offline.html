@@ -204,7 +204,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 @keyframes wzin{from{opacity:0}}
 .qrcard{padding:24px;border-radius:16px;background:var(--row)}
 .codebox[hidden],.qrcard[hidden],.chip[hidden]{display:none}
-.qrcard .qr{width:208px;height:208px}
+.qrcard .qr{width:300px;height:300px}
 .chip{display:inline-flex;align-items:center;gap:10px;height:56px;padding:0 24px;border:1px solid var(--line-v);border-radius:12px;
   font-size:24px;line-height:32px;font-weight:500;color:var(--on);direction:ltr;unicode-bidi:isolate}
 .chip svg{width:28px;height:28px;fill:none;stroke:var(--p);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -832,7 +832,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       shownCode = '';
       id('hh').textContent = t('Check your phone');
       id('hover').hidden = true; id('hb').hidden = true;
-      if (b.noscan) {
+      if (true) {   /* only a phone that didn't come from the QR compares figures: the figures, large */
         /* the phone can't scan: the QR steps aside and the figures fill the card, readable across the room */
         id('code').innerHTML = '<span class="tiles"><span>' + b.code.slice(0, 3) + '</span><span>' + b.code.slice(3) + '</span></span>';
         id('cqrc').hidden = true; id('code').hidden = false;
@@ -847,7 +847,8 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       }
       return true;
     }
-    var url = 'https://app.salahos.com/ble' + (lang === 'ar' ? '?hl=ar' : '');
+    /* one QR code: it opens the phone's setup and carries this frame's key fingerprint, so there is no second scan */
+    var url = 'https://app.salahos.com/ble' + (lang === 'ar' ? '?hl=ar' : '') + (b.fp ? '#k=' + b.fp : '');
     if (id('bqr').getAttribute('data-u') !== url && window.SalahQR) { id('bqr').innerHTML = SalahQR.svg(url); id('bqr').setAttribute('data-u', url); }
     if (!CHIMED.hello) { CHIMED.hello = 1; chime(1); }
     /* a phone has found the frame: the QR card pulses once to say so */

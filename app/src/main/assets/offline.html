@@ -18,12 +18,12 @@
 @font-face{font-family:"Cairo";src:url("fonts/Cairo.ttf") format("truetype");font-weight:200 1000;font-style:normal;font-display:block}
 
 :root{
-  --bg:#F5FAFD; --on:#171C1F; --dim:#40484C; --row:#EAEFF1; --line:#70787C;
+  --bg:#F5FAFD; --on:#171C1F; --dim:#40484C; --row:#EAEFF1; --line:#70787C; --line-v:#BFC8CC;
   --p:#06677F; --on-p:#FFFFFF; --dlg:#FFFFFF;
   --ok:#0B5133; --ok-bg:#B7F0C8;
   --em:cubic-bezier(.2,0,0,1);
 }
-@media (prefers-color-scheme:dark){:root{--bg:#0F1416;--on:#DEE3E6;--dim:#BFC8CC;--row:#1B2023;--line:#8A9296;--p:#88D1EB;--on-p:#003543;--dlg:#252B2D}}
+@media (prefers-color-scheme:dark){:root{--bg:#0F1416;--on:#DEE3E6;--dim:#BFC8CC;--row:#1B2023;--line:#8A9296;--line-v:#40484C;--p:#88D1EB;--on-p:#003543;--dlg:#252B2D}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--on);
   font:400 24px/32px "Cairo",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
@@ -161,6 +161,10 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
   background:transparent;color:var(--on);display:grid;place-items:center;cursor:pointer;z-index:1}
 .back:active{background:var(--row)}
 .back[hidden]{display:none}
+/* "or" between the two ways in: an M3 divider (1dp, outline-variant) with its label */
+.orl{display:flex;align-items:center;gap:16px;width:420px;margin-top:8px;color:var(--dim);font-size:24px;line-height:32px}
+.orl:before,.orl:after{content:"";flex:1;height:1px;background:var(--line-v)}
+.orl[hidden]{display:none}
 .back svg{width:32px;height:32px}
 [dir=rtl] .back svg{transform:scaleX(-1)}
 /* the one question the frame ever stops to ask */
@@ -241,7 +245,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       <div class="qr" id="bqr"></div>
       <div class="qcap" id="bcap"></div>
       <!-- Wi-Fi on the frame itself, for an iPhone (no Bluetooth from a web page): right under the code (Dean, Dec 2026) -->
-      <button class="btn ghost" id="bwifi" type="button" hidden></button>
+      <div class="orl" id="bor" hidden></div><button class="btn ghost" id="bwifi" type="button" hidden></button>
     </div>
     <div class="codebox" id="cbox" hidden>
       <div class="code" id="code"></div>
@@ -351,6 +355,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Assalamu Alaikum': 'السلام عليكم',
     'Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.': 'مواقيت الصلاة والأذان والإقامة في بيتك. امسح الرمز بهاتفك لبدء الإعداد.',
     'Scan with your phone’s camera': 'امسحه بكاميرا هاتفك',
+    'or': 'أو',
     'That didn’t connect. Try again from your phone.': 'لم يتم الاتصال. حاول مرة أخرى من هاتفك.'
   };
   var F = window.SalahFrame, lang = '', chosen = 'en', shown = '', shownCode = '';
@@ -702,7 +707,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     id('hp').textContent = t('Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.');
     id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false;
     id('hwifi').hidden = true; id('hover').hidden = true; id('hb').hidden = true;
-    var bw = id('bwifi'); bw.textContent = t('Choose Wi-Fi on this device'); bw.onclick = ownList; bw.hidden = !OWNED;
+    var bw = id('bwifi'); bw.textContent = t('Choose Wi-Fi on this device'); bw.onclick = ownList; bw.hidden = !OWNED; id('bor').textContent = t('or'); id('bor').hidden = !OWNED;
     screen('hot');
     return true;
   }

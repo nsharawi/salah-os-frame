@@ -680,7 +680,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     id('hh').textContent = t('Set up from your phone');
     id('hp').textContent = t('Scan the code with your Android phone, then tap Connect.');
     id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false;
-    id('hwifi').hidden = true; id('hover').hidden = true;
+    id('hwifi').hidden = !OWNED; id('hover').hidden = true;
     screen('hot');
     return true;
   }
@@ -747,7 +747,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       screen('hot');
       return;
     }
-    if (d.phase === 'error' && !OWNED && bleTick()) return;
+    if (d.phase === 'error' && bleTick()) return;   /* Bluetooth first; a frame that runs its own Wi-Fi keeps its list a tap away */
     screen('wait');
     var why = id('why');
     if (d.phase === 'error' && OWNED) { ownList(); return; }

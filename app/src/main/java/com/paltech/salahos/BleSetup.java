@@ -77,7 +77,8 @@ final class BleSetup {
     private volatile boolean phone;      /* a phone has said hello: the frame shows the code */
     private volatile String state = "";  /* joining, joined, failed, badcode, locked */
     private volatile String joining = "";
-    private volatile boolean failed;     /* the last try did not join: the frame says so under its code */
+    private volatile boolean failed;
+    private volatile boolean unlocked;   /* the phone has shown it has the code: the frame says "Code verified" */     /* the last try did not join: the frame says so under its code */
     private int tries;
     private String oldName;
     private volatile byte[] outbox = "{}".getBytes(StandardCharsets.UTF_8);
@@ -100,7 +101,7 @@ final class BleSetup {
         BleSetup b = on;
         try {
             o.put("on", b != null);
-            if (b != null) { o.put("phone", b.phone); o.put("code", b.phone ? b.code : ""); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); }
+            if (b != null) { o.put("phone", b.phone); o.put("code", b.phone ? b.code : ""); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); o.put("unlocked", b.unlocked); }
         } catch (Throwable ignored) { }
         return o.toString();
     }
@@ -171,7 +172,7 @@ final class BleSetup {
                 /* Every attempt starts with a hello and gets a code of its own (Dean, Dec 2026): never the code
                    of the try before. "scan" is the same attempt looking again, so it keeps its code. */
                 if ("hello".equals(t)) newSession();
-                phone = true; state = ""; joining = ""; failed = false;
+                phone = true; state = ""; joining = ""; failed = false; unlocked = false;
                 reply(new JSONObject().put("t", "wait"));
                 new Thread(() -> {
                     try {
@@ -184,6 +185,19 @@ final class BleSetup {
                         reply(o);
                     } catch (Throwable e) { Log.w(T, "info", e); }
                 }, "ble-scan").start();
+                return;
+            }
+            if ("check".equals(t)) {   /* the code typed on the phone, checked on its own before the Wi-Fi */
+                if (tries >= TRIES) { status("locked", null); return; }
+                try { open(unb64(in.getString("pub")), unb64(in.getString("iv")), unb64(in.getString("ct"))); }
+                catch (Throwable bad) {
+                    tries++;
+                    if (tries >= TRIES) { newSession(); status("locked", null); }
+                    else { JSONObject o = new JSONObject(); o.put("left", TRIES - tries); status("badcode", o); }
+                    return;
+                }
+                unlocked = true;
+                status("unlocked", null);
                 return;
             }
             if ("wifi".equals(t)) {
@@ -233,7 +247,7 @@ final class BleSetup {
             /* Nobody is left hanging: the frame goes back to its code for the phone, with a new code to come on the
                next try, and the phone goes back to its list of networks. */
             try { newSession(); } catch (Throwable ignored) { }
-            phone = false; state = ""; joining = ""; failed = true;
+            phone = false; state = ""; joining = ""; failed = true; unlocked = false;
         }
     }
 

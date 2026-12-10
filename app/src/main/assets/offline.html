@@ -693,6 +693,8 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     var b; try { b = JSON.parse(F.bleInfo()); } catch (e) { return false; }
     if (!b.on) return false;
     if (b.state === 'joining' || b.state === 'joined') { stage(b.state === 'joined' ? 'Connected' : 'Connecting to', b.state === 'joined' ? t('Salah OS is starting.') : (b.joining || ''), b.state === 'joined', b.state !== 'joined'); return true; }
+    /* as on the hotspot: once the code is in, the frame says so and what comes next on the phone */
+    if (b.phone && b.unlocked) { stage('Code verified', t('Now choose your home Wi-Fi on your phone.'), true); return true; }
     if (b.phone && b.code) {
       showCode(b.code);
       id('hp').textContent = t('Enter this code on your phone');

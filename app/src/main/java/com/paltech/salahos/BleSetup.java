@@ -77,6 +77,7 @@ final class BleSetup {
     private volatile boolean phone;      /* a phone has said hello: the frame shows the code */
     private volatile String state = "";  /* joining, joined, failed, badcode, locked */
     private volatile String joining = "";
+    private volatile boolean failed;     /* the last try did not join: the frame says so under its code */
     private int tries;
     private String oldName;
     private volatile byte[] outbox = "{}".getBytes(StandardCharsets.UTF_8);
@@ -99,7 +100,7 @@ final class BleSetup {
         BleSetup b = on;
         try {
             o.put("on", b != null);
-            if (b != null) { o.put("phone", b.phone); o.put("code", b.phone ? b.code : ""); o.put("state", b.state); o.put("joining", b.joining); }
+            if (b != null) { o.put("phone", b.phone); o.put("code", b.phone ? b.code : ""); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); }
         } catch (Throwable ignored) { }
         return o.toString();
     }
@@ -167,7 +168,10 @@ final class BleSetup {
             if ("hello".equals(t) || "scan".equals(t)) {
                 /* The answer comes once the frame has looked around (about 4 s); the phone reads until it sees "info".
                    A GATT value holds at most 512 bytes, so the weakest networks are left off when the list is long. */
-                phone = true; state = ""; joining = "";
+                /* Every attempt starts with a hello and gets a code of its own (Dean, Dec 2026): never the code
+                   of the try before. "scan" is the same attempt looking again, so it keeps its code. */
+                if ("hello".equals(t)) newSession();
+                phone = true; state = ""; joining = ""; failed = false;
                 reply(new JSONObject().put("t", "wait"));
                 new Thread(() -> {
                     try {
@@ -226,6 +230,10 @@ final class BleSetup {
             if (after != null) after.joined(ssid);
         } else {
             try { JSONObject o = new JSONObject(); o.put("reason", "join"); status("failed", o); } catch (Throwable ignored) { }
+            /* Nobody is left hanging: the frame goes back to its code for the phone, with a new code to come on the
+               next try, and the phone goes back to its list of networks. */
+            try { newSession(); } catch (Throwable ignored) { }
+            phone = false; state = ""; joining = ""; failed = true;
         }
     }
 

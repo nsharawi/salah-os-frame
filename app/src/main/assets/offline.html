@@ -239,7 +239,9 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     <!-- setup over Bluetooth, for a frame that cannot raise a hotspot: a code to the phone's page -->
     <div class="codebox" id="bbox" hidden>
       <div class="qr" id="bqr"></div>
-      <div class="qcap" id="bcap" dir="ltr"></div>
+      <div class="qcap" id="bcap"></div>
+      <!-- Wi-Fi on the frame itself, for an iPhone (no Bluetooth from a web page): right under the code (Dean, Dec 2026) -->
+      <button class="btn ghost" id="bwifi" type="button" hidden></button>
     </div>
     <div class="codebox" id="cbox" hidden>
       <div class="code" id="code"></div>
@@ -699,7 +701,8 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     id('hh').textContent = t('Assalamu Alaikum');
     id('hp').textContent = t('Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.');
     id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false;
-    id('hwifi').hidden = !OWNED; id('hover').hidden = true; id('hb').hidden = true;
+    id('hwifi').hidden = true; id('hover').hidden = true; id('hb').hidden = true;
+    var bw = id('bwifi'); bw.textContent = t('Choose Wi-Fi on this device'); bw.onclick = ownList; bw.hidden = !OWNED;
     screen('hot');
     return true;
   }

@@ -165,6 +165,31 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 .orl{display:flex;align-items:center;gap:16px;width:420px;margin-top:8px;color:var(--dim);font-size:24px;line-height:32px}
 .orl:before,.orl:after{content:"";flex:1;height:1px;background:var(--line-v)}
 .orl[hidden]{display:none}
+/* The Nest Hub look (Dean, Dec 2026), in M3: the QR on its own card, the address as a chip, status screens centred
+   on one big icon, the code as two tiles, a fade between screens. */
+.wz.on{animation:wzin .3s var(--em) both}
+@keyframes wzin{from{opacity:0}}
+.qrcard{padding:24px;border-radius:16px;background:var(--row)}
+.qrcard .qr{width:260px;height:260px}
+.chip{display:inline-flex;align-items:center;gap:10px;height:56px;padding:0 24px;border:1px solid var(--line-v);border-radius:12px;
+  font-size:24px;line-height:32px;font-weight:500;color:var(--on);direction:ltr;unicode-bidi:isolate}
+.chip svg{width:28px;height:28px;fill:none;stroke:var(--p);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#wait.ctr.on{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:40px}
+#wait.ctr .wzl{padding:0;align-items:center} #wait.ctr .lg{display:none} #wait.ctr .wzf{display:none}
+#wait.ctr .wzr{order:-1;padding:0} #wait.ctr .wzi{width:auto}
+#wait.ctr .spin,#wait.ctr .tick,#wait.ctr .wave,#wait.ctr .hold{width:180px;height:180px}
+#wait.ctr .p{max-width:720px}
+.wave{width:300px;height:300px}
+.wave path{fill:none;stroke:var(--p);stroke-width:2.4;stroke-linecap:round;animation:wv 1.5s ease-in-out infinite;opacity:.25}
+.wave .w2{animation-delay:.2s}.wave .w3{animation-delay:.4s}
+.wave circle{fill:var(--p)}
+@keyframes wv{0%,100%{opacity:.25}35%{opacity:1}}
+.hold{width:300px;height:300px}
+.hold .bg{fill:var(--row)}.hold path,.hold rect{fill:none;stroke:var(--p);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tiles{display:flex;gap:24px;direction:ltr}
+.tiles span{padding:4px 32px;border-radius:16px;background:var(--row);font-variant-numeric:tabular-nums}
+#cbox .qrcard .qr{width:200px;height:200px}
+@media (prefers-reduced-motion:reduce){.wz.on{animation:none}.wave path{animation:none;opacity:1}}
 .back svg{width:32px;height:32px}
 [dir=rtl] .back svg{transform:scaleX(-1)}
 /* the one question the frame ever stops to ask */
@@ -219,6 +244,8 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
   <div class="wzr"><div class="wzi" style="display:flex;justify-content:center">
     <svg class="spin" id="spin" viewBox="0 0 48 48" role="progressbar" aria-label="Working"><circle cx="24" cy="24" r="20"/></svg>
     <svg class="tick" id="tick" viewBox="0 0 48 48" style="display:none" aria-hidden="true"><circle cx="24" cy="24" r="20"/><path d="M15.5 24.5l6 6L32.5 19"/></svg>
+    <svg class="wave" id="wave" viewBox="0 0 48 48" style="display:none" role="progressbar" aria-label="Connecting"><path class="w3" d="M8 20a22 22 0 0 1 32 0"/><path class="w2" d="M13.5 25.5a14 14 0 0 1 21 0"/><path class="w1" d="M19 31a6.5 6.5 0 0 1 10 0"/><circle cx="24" cy="36" r="2.4"/></svg>
+    <svg class="hold" id="hold" viewBox="0 0 48 48" style="display:none" aria-hidden="true"><circle class="bg" cx="24" cy="24" r="20"/><rect x="18" y="12" width="12" height="24" rx="2.5"/><path d="M22.5 32.5h3"/></svg>
   </div></div>
   <div class="wzf"><button class="btn ghost" id="wifi" type="button"></button></div>
 </section>
@@ -242,12 +269,14 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     </div>
     <!-- setup over Bluetooth, for a frame that cannot raise a hotspot: a code to the phone's page -->
     <div class="codebox" id="bbox" hidden>
-      <div class="qr" id="bqr"></div>
+      <div class="qrcard"><div class="qr" id="bqr"></div></div>
       <div class="qcap" id="bcap"></div>
+      <div class="chip" id="bchip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>app.salahos.com/ble</div>
       <!-- Wi-Fi on the frame itself, for an iPhone (no Bluetooth from a web page): right under the code (Dean, Dec 2026) -->
       <div class="orl" id="bor" hidden></div><button class="btn ghost" id="bwifi" type="button" hidden></button>
     </div>
     <div class="codebox" id="cbox" hidden>
+      <div class="qrcard" id="cqrc" hidden><div class="qr" id="cqr"></div></div>
       <div class="code" id="code"></div>
       <div class="codecap" id="codecap"></div>
     </div>
@@ -358,6 +387,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Scan with your phone’s camera, or go to': 'امسحه بكاميرا هاتفك، أو افتح',
     'Check your phone': 'تحقق من هاتفك',
     'Does your phone show the same code?': 'هل يظهر الرمز نفسه على هاتفك؟',
+    'Scan this code with your phone, or check it shows the same numbers.': 'امسح هذا الرمز بهاتفك، أو تأكد أنه يعرض الأرقام نفسها.',
     'Setup code': 'رمز الإعداد',
     'Your phone is connected to this device.': 'هاتفك متصل بهذا الجهاز.',
     'Continue on your phone': 'تابع من هاتفك',
@@ -374,7 +404,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
   function t(s) { return lang === 'ar' && AR[s] ? AR[s] : s; }
   function id(x) { return document.getElementById(x); }
   function screen(which) {
-    ['pick', 'wait', 'hot', 'net', 'pw'].forEach(function (s) { id(s).className = 'wz' + (s === which ? ' on' : ''); });
+    ['pick', 'wait', 'hot', 'net', 'pw'].forEach(function (s) { id(s).classList.toggle('on', s === which); });
   }
 
   /* A language chosen once is never asked for again, here or on the phone or in the wizard. */
@@ -500,7 +530,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     id('hh').textContent = t('Phone connected');
     id('hp').textContent = t('Authenticate the connection with your phone');
     id('codecap').textContent = t('Verification code');
-    id('hsteps').hidden = true; id('cbox').hidden = false; id('bbox').hidden = true;
+    id('hsteps').hidden = true; id('cbox').hidden = false; id('bbox').hidden = true; id('cqrc').hidden = true;
     id('hwifi').hidden = true; id('hover').hidden = false;
     screen('hot');
   }
@@ -683,8 +713,20 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     else id('wp').textContent = sub;
     id('spin').style.display = done ? 'none' : '';
     id('tick').style.display = done ? '' : 'none';
+    id('wave').style.display = id('hold').style.display = 'none';
+    id('wait').classList.remove('ctr');
     id('why').hidden = true;
     id('wifi').hidden = true;
+    screen('wait');
+  }
+  /* The Bluetooth setup's status screens, the Nest Hub way: centred, one big icon, a title and one line.
+     icon: tick (done), wave (joining Wi-Fi), hold (the work is on the phone now). */
+  function bstage(head, sub, icon, strong) {
+    if (strong) id('wp').innerHTML = '<b style="unicode-bidi:isolate">' + esc(sub) + '</b>'; else id('wp').textContent = sub;
+    id('wh').textContent = t(head);
+    ['spin', 'tick', 'wave', 'hold'].forEach(function (k) { id(k).style.display = k === icon ? '' : 'none'; });
+    id('why').hidden = true; id('wifi').hidden = true;
+    id('wait').classList.add('ctr');
     screen('wait');
   }
 
@@ -713,21 +755,28 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     if (!BLE) { BLE = true; try { F.bleBegin(); } catch (e) { } }
     var b; try { b = JSON.parse(F.bleInfo()); } catch (e) { return false; }
     if (!b.on) return false;
-    if (b.state === 'joining' || b.state === 'joined') { stage(b.state === 'joined' ? 'Connected' : 'Connecting to', b.state === 'joined' ? t('Salah OS is starting.') : (b.joining || ''), b.state === 'joined', b.state !== 'joined'); return true; }
+    if (b.state === 'joined') { bstage('Connected', t('Salah OS is starting.'), 'tick'); return true; }
+    if (b.state === 'joining') { bstage('Connecting to', b.joining || '', 'wave', true); return true; }
     /* The Nest Hub way: once the buyer says the codes match, "Connected" with a check for 2 seconds, then the frame
        holds on one line telling them where the work is now - their phone. */
     if (b.phone && b.unlocked) {
       if (!MATCHED) MATCHED = Date.now();
-      if (Date.now() - MATCHED < 2000) stage('Connected', t('Your phone is connected to this device.'), true);
-      else stage('Continue on your phone', t('Choose your home Wi-Fi on your phone.'), false);
+      if (Date.now() - MATCHED < 2000) bstage('Connected', t('Your phone is connected to this device.'), 'tick');
+      else bstage('Continue on your phone', t('Choose your home Wi-Fi on your phone.'), 'hold');
       return true;
     }
     MATCHED = 0;
     if (b.phone && b.comparing && b.code) {
       if (!CHIMED.pair) { CHIMED.pair = 1; chime(2); }
       showCode(b.code);
+      /* the code as two tiles, and as a QR code the phone can scan instead of comparing by eye */
+      id('code').innerHTML = '<span class="tiles"><span>' + b.code.slice(0, 3) + '</span><span>' + b.code.slice(3) + '</span></span>';
+      shownCode = '';
+      var cq = 'SALAHOS-PAIR:' + b.code;
+      if (id('cqr').getAttribute('data-u') !== cq && window.SalahQR) { id('cqr').innerHTML = SalahQR.svg(cq); id('cqr').setAttribute('data-u', cq); }
+      id('cqrc').hidden = false;
       id('hh').textContent = t('Check your phone');
-      id('hp').textContent = t('Does your phone show the same code?');
+      id('hp').textContent = t('Scan this code with your phone, or check it shows the same numbers.');
       id('codecap').textContent = t('Setup code');
       id('hover').hidden = true; id('hb').hidden = true;
       return true;
@@ -738,8 +787,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     /* A join that failed comes back here with a new code, and says so for a moment. */
     if (!CHIMED.hello) { CHIMED.hello = 1; chime(1); }
     /* No camera, or it won't scan: the address to type, under the code */
-    id('bcap').innerHTML = esc(b.failed ? t('That didn’t connect. Try again from your phone.') : t('Scan with your phone’s camera, or go to'))
-      + (b.failed ? '' : '<br><b dir="ltr" style="unicode-bidi:isolate;color:var(--on);font-weight:500">app.salahos.com/ble</b>');
+    id('bcap').textContent = b.failed ? t('That didn’t connect. Try again from your phone.') : t('Scan with your phone’s camera, or go to');
     id('hh').textContent = t('Assalamu Alaikum');
     id('hp').textContent = t('Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.');
     id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false;

@@ -172,6 +172,32 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 .msym{width:180px;height:180px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--row);color:var(--p)}
 .msym svg{width:104px;height:104px;fill:currentColor}
 .msym.err{background:var(--err-c);color:var(--on-err-c)}
+/* M3 motion on the frame (Dean, Dec 2026): transform and opacity only, so the MWE's graphics keep up; calm, read from
+   across the room. */
+:root{--emd:cubic-bezier(.05,.7,.1,1);--spring:cubic-bezier(.34,1.4,.64,1)}
+#hot.on .wzl{animation:rise .35s var(--emd) both}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+#bbox .qrcard{will-change:transform;animation:breathe 3.2s cubic-bezier(.4,0,.2,1) infinite alternate}
+@keyframes breathe{to{transform:scale(1.015)}}
+#cqrc:not([hidden]){animation:grow .3s var(--spring) both}
+@keyframes grow{from{opacity:0;transform:scale(.82)}}
+.tiles span{animation:tpop .32s var(--spring) both}.tiles span+span{animation-delay:.07s}
+@keyframes tpop{from{opacity:0;transform:scale(.88)}}
+#wait.ctr.on .wzl,#wait.ctr.on .wzr{animation:through .25s var(--emd) both}
+@keyframes through{from{opacity:0;transform:scale(.94)}}
+#wait.ctr.emb .lg{animation:breath 2s ease-in-out infinite alternate}
+@keyframes breath{from{opacity:.75}}
+.msym.err{animation:bpop .3s var(--spring) both,shake .28s ease-in-out .3s}
+@keyframes bpop{from{transform:scale(.8);opacity:0}}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+#wait.ctr .spin{animation:turn 1.333s linear infinite,fin .2s linear both}
+@keyframes fin{from{opacity:0}}
+.msym.ok{animation:cpop .35s cubic-bezier(.34,1.56,.64,1) both}
+.msym.ok svg{animation:reveal .32s var(--emd) .12s both}
+@keyframes cpop{from{transform:scale(.7);opacity:0}}
+@keyframes reveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+[dir=rtl] .msym.ok svg{animation-name:revealr}@keyframes revealr{from{clip-path:inset(0 0 0 100%)}to{clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:reduce){#hot.on .wzl,#bbox .qrcard,#cqrc,.tiles span,#wait.ctr .wzl,#wait.ctr .wzr,#wait.ctr.emb .lg,.msym,.msym svg{animation:none !important}#wait.ctr .spin{animation:turn 1.6s linear infinite}}
 .qrcard.ping{animation:ping .9s var(--em)}
 @keyframes ping{40%{transform:scale(1.04);box-shadow:0 0 0 12px var(--line-v)}}
 @keyframes wzin{from{opacity:0}}

@@ -46,13 +46,15 @@ import javax.crypto.spec.SecretKeySpec;
  * "Salah OS Setup", and a phone (Android Chrome, Web Bluetooth: app.salahos.com/ble) hands it the Wi-Fi over a
  * single read/write characteristic carrying JSON.
  *
- *   phone → {t:"hello"}                         frame → {t:"info", v:1, name, pub, nonce, nets:[{s, sec, lvl}]}
- *   phone → {t:"wifi", pub, iv, ct}             frame → {t:"status", state:"joining" | "joined" | "badcode" | "failed" | "locked", …}
+ *   phone → {t:"hello"}                 frame → {t:"info", v:2, name, pub, nonce, nets:[{s, sec, lvl}]}   (a new key pair each time)
+ *   phone → {t:"pair", pub}             frame → {t:"status", state:"compare"}   both ends derive the same 6 figures and show them
+ *   phone → {t:"match", ok}             frame → {t:"status", state:"matched"}   (ok false: back to the QR, a new code next time)
+ *   phone → {t:"wifi", iv, ct}          frame → {t:"status", state:"joining" | "joined" (+ pair) | "failed"}
  *
- * The Wi-Fi details are sealed: ECDH P-256 (a key pair per session, the phone's own per message) → HKDF-SHA256
- * (salt = nonce, info = "salahos-ble-v1|" + the 6-digit code the frame shows) → AES-256-GCM. A phone without the code
- * on the frame's screen can't produce something the frame can open; 5 wrong tries and the frame picks a new code.
- * Nothing secret is ever sent in the clear, and a frame that's set up advertises nothing.
+ * Numeric comparison, as Bluetooth's own pairing and the Nest Hub do it: ECDH P-256 → HKDF-SHA256 (salt nonce;
+ * "salahos-ble-v2|key" → the AES-256-GCM key, "salahos-ble-v2|code" → 4 bytes → 6 figures). The buyer sees the same
+ * figures on the frame and the phone and taps Yes; a phone in the middle would get different figures. Nothing secret
+ * goes in the clear, and a frame that's set up advertises nothing.
  */
 final class BleSetup {
     static final java.util.UUID SERVICE = java.util.UUID.fromString("5a1a0001-5a1a-4f53-9a00-5a1a05000001");
@@ -78,7 +80,9 @@ final class BleSetup {
     private volatile String state = "";  /* joining, joined, failed, badcode, locked */
     private volatile String joining = "";
     private volatile boolean failed;
-    private volatile boolean unlocked;   /* the phone has shown it has the code: the frame says "Code verified" */     /* the last try did not join: the frame says so under its code */
+    private volatile boolean unlocked;   /* the buyer said the code on the phone matches this one: "Connected" */
+    private volatile boolean comparing;  /* both screens show the same code, waiting for the buyer's Yes */
+    private byte[] key;                  /* this attempt's AES key, from the key exchange with the phone */     /* the last try did not join: the frame says so under its code */
     private int tries;
     private String oldName;
     private volatile byte[] outbox = "{}".getBytes(StandardCharsets.UTF_8);
@@ -101,7 +105,7 @@ final class BleSetup {
         BleSetup b = on;
         try {
             o.put("on", b != null);
-            if (b != null) { o.put("phone", b.phone); o.put("code", b.phone ? b.code : ""); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); o.put("unlocked", b.unlocked); }
+            if (b != null) { o.put("phone", b.phone); o.put("code", b.phone && b.comparing ? b.code : ""); o.put("comparing", b.comparing); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); o.put("unlocked", b.unlocked); }
         } catch (Throwable ignored) { }
         return o.toString();
     }
@@ -156,7 +160,7 @@ final class BleSetup {
         nonce = new byte[16];
         SecureRandom r = new SecureRandom();
         r.nextBytes(nonce);
-        code = String.format(java.util.Locale.US, "%06d", r.nextInt(1000000));
+        code = ""; key = null; comparing = false; unlocked = false;
         tries = 0;
     }
 
@@ -172,13 +176,13 @@ final class BleSetup {
                 /* Every attempt starts with a hello and gets a code of its own (Dean, Dec 2026): never the code
                    of the try before. "scan" is the same attempt looking again, so it keeps its code. */
                 if ("hello".equals(t)) newSession();
-                phone = true; state = ""; joining = ""; failed = false; unlocked = false;
+                phone = true; state = ""; joining = ""; failed = false;
                 reply(new JSONObject().put("t", "wait"));
                 new Thread(() -> {
                     try {
                         JSONArray n = nets();
                         JSONObject o = new JSONObject();
-                        o.put("t", "info"); o.put("v", 1); o.put("name", host == null ? "" : host.frameId());
+                        o.put("t", "info"); o.put("v", 2); o.put("name", host == null ? "" : host.frameId());
                         o.put("pub", b64(raw((ECPublicKey) keys.getPublic()))); o.put("nonce", b64(nonce));
                         o.put("nets", n);
                         while (o.toString().getBytes(StandardCharsets.UTF_8).length > 500 && n.length() > 0) n.remove(n.length() - 1);
@@ -187,30 +191,29 @@ final class BleSetup {
                 }, "ble-scan").start();
                 return;
             }
-            if ("check".equals(t)) {   /* the code typed on the phone, checked on its own before the Wi-Fi */
-                if (tries >= TRIES) { status("locked", null); return; }
-                try { open(unb64(in.getString("pub")), unb64(in.getString("iv")), unb64(in.getString("ct"))); }
-                catch (Throwable bad) {
-                    tries++;
-                    if (tries >= TRIES) { newSession(); status("locked", null); }
-                    else { JSONObject o = new JSONObject(); o.put("left", TRIES - tries); status("badcode", o); }
-                    return;
-                }
-                unlocked = true;
-                status("unlocked", null);
+            /* v2 (Dean, Dec 2026, the Nest Hub way): the phone sends its half of the key exchange, and both ends
+               work out the same 6 figures from it. The frame shows them, the phone shows them and asks "Do you see this
+               code on your device?" - one tap instead of typing. A phone in the middle would get different figures. */
+            if ("pair".equals(t)) {
+                byte[] z = agree(unb64(in.getString("pub")));
+                key = hkdf(z, nonce, "salahos-ble-v2|key".getBytes(StandardCharsets.UTF_8), 32);
+                byte[] c = hkdf(z, nonce, "salahos-ble-v2|code".getBytes(StandardCharsets.UTF_8), 4);
+                long n = ((c[0] & 0xFFL) << 24) | ((c[1] & 0xFFL) << 16) | ((c[2] & 0xFFL) << 8) | (c[3] & 0xFFL);
+                code = String.format(java.util.Locale.US, "%06d", n % 1000000L);
+                comparing = true; unlocked = false;
+                status("compare", null);
+                return;
+            }
+            if ("match".equals(t)) {
+                if (in.optBoolean("ok") && key != null) { comparing = false; unlocked = true; status("matched", null); }
+                else { newSession(); phone = false; state = ""; }   /* not the same: back to the QR, a new code next time */
                 return;
             }
             if ("wifi".equals(t)) {
-                if (tries >= TRIES) { status("locked", null); return; }
+                if (!unlocked || key == null) { status("locked", null); return; }
                 byte[] plain;
-                try { plain = open(unb64(in.getString("pub")), unb64(in.getString("iv")), unb64(in.getString("ct"))); }
-                catch (Throwable bad) {
-                    tries++;
-                    Log.i(T, "a phone sent the wrong code (" + tries + "/" + TRIES + ")");
-                    if (tries >= TRIES) { newSession(); status("locked", null); }
-                    else { JSONObject o = new JSONObject(); o.put("left", TRIES - tries); status("badcode", o); }
-                    return;
-                }
+                try { plain = unseal(unb64(in.getString("iv")), unb64(in.getString("ct"))); }
+                catch (Throwable bad) { Log.w(T, "could not open the Wi-Fi from the phone"); status("failed", null); return; }
                 JSONObject w = new JSONObject(new String(plain, StandardCharsets.UTF_8));
                 final String ssid = w.optString("s"), sec = w.optString("sec", "wpa2"), pass = w.optString("p");
                 joining = ssid;
@@ -247,7 +250,7 @@ final class BleSetup {
             /* Nobody is left hanging: the frame goes back to its code for the phone, with a new code to come on the
                next try, and the phone goes back to its list of networks. */
             try { newSession(); } catch (Throwable ignored) { }
-            phone = false; state = ""; joining = ""; failed = true; unlocked = false;
+            phone = false; state = ""; joining = ""; failed = true; unlocked = false; comparing = false;
         }
     }
 
@@ -285,7 +288,7 @@ final class BleSetup {
 
     // ---- crypto --------------------------------------------------------------------------------
 
-    private byte[] open(byte[] phonePub, byte[] iv, byte[] ct) throws Exception {
+    private byte[] agree(byte[] phonePub) throws Exception {
         java.security.spec.ECParameterSpec params = ((ECPublicKey) keys.getPublic()).getParams();
         if (phonePub.length != 65 || phonePub[0] != 4) throw new IllegalArgumentException("key");
         ECPoint pt = new ECPoint(new BigInteger(1, Arrays.copyOfRange(phonePub, 1, 33)), new BigInteger(1, Arrays.copyOfRange(phonePub, 33, 65)));
@@ -293,10 +296,12 @@ final class BleSetup {
         KeyAgreement ka = KeyAgreement.getInstance("ECDH");
         ka.init(keys.getPrivate());
         ka.doPhase(theirs, true);
-        byte[] z = ka.generateSecret();
-        byte[] k = hkdf(z, nonce, ("salahos-ble-v1|" + code).getBytes(StandardCharsets.UTF_8), 32);
+        return ka.generateSecret();
+    }
+
+    private byte[] unseal(byte[] iv, byte[] ct) throws Exception {
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(k, "AES"), new GCMParameterSpec(128, iv));
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
         return c.doFinal(ct);
     }
 

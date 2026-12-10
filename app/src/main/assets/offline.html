@@ -355,6 +355,13 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Assalamu Alaikum': 'السلام عليكم',
     'Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.': 'مواقيت الصلاة والأذان والإقامة في بيتك. امسح الرمز بهاتفك لبدء الإعداد.',
     'Scan with your phone’s camera': 'امسحه بكاميرا هاتفك',
+    'Scan with your phone’s camera, or go to': 'امسحه بكاميرا هاتفك، أو افتح',
+    'Check your phone': 'تحقق من هاتفك',
+    'Does your phone show the same code?': 'هل يظهر الرمز نفسه على هاتفك؟',
+    'Setup code': 'رمز الإعداد',
+    'Your phone is connected to this device.': 'هاتفك متصل بهذا الجهاز.',
+    'Continue on your phone': 'تابع من هاتفك',
+    'Choose your home Wi-Fi on your phone.': 'اختر شبكة الواي فاي المنزلية من هاتفك.',
     'or': 'أو',
     'That didn’t connect. Try again from your phone.': 'لم يتم الاتصال. حاول مرة أخرى من هاتفك.'
   };
@@ -687,24 +694,53 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
      opens app.salahos.com/ble in Chrome; then the six figures once the phone has connected, as before;
      then the network being joined. Returns false when this frame has no Bluetooth to offer either.
   */
+  var MATCHED = 0, CHIMED = {};
+  /* A soft two-note chime when the frame is ready for a phone, and when one connects (the Nest Hub's cues). Made here,
+     no file; quiet, and nothing at all if the frame's sound is off or the browser refuses. */
+  function chime(n) {
+    try {
+      var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+      var ctx = chime.c || (chime.c = new A()), now = ctx.currentTime;
+      (n === 2 ? [659.25, 987.77] : [523.25, 783.99]).forEach(function (f, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain(), at = now + i * 0.18;
+        o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.18, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
+        o.connect(g); g.connect(ctx.destination); o.start(at); o.stop(at + 1);
+      });
+    } catch (e) { }
+  }
   function bleTick() {
     if (!F || !F.bleBegin) return false;
     if (!BLE) { BLE = true; try { F.bleBegin(); } catch (e) { } }
     var b; try { b = JSON.parse(F.bleInfo()); } catch (e) { return false; }
     if (!b.on) return false;
     if (b.state === 'joining' || b.state === 'joined') { stage(b.state === 'joined' ? 'Connected' : 'Connecting to', b.state === 'joined' ? t('Salah OS is starting.') : (b.joining || ''), b.state === 'joined', b.state !== 'joined'); return true; }
-    /* as on the hotspot: once the code is in, the frame says so and what comes next on the phone */
-    if (b.phone && b.unlocked) { stage('Code verified', t('Now choose your home Wi-Fi on your phone.'), true); return true; }
-    if (b.phone && b.code) {
+    /* The Nest Hub way: once the buyer says the codes match, "Connected" with a check for 2 seconds, then the frame
+       holds on one line telling them where the work is now - their phone. */
+    if (b.phone && b.unlocked) {
+      if (!MATCHED) MATCHED = Date.now();
+      if (Date.now() - MATCHED < 2000) stage('Connected', t('Your phone is connected to this device.'), true);
+      else stage('Continue on your phone', t('Choose your home Wi-Fi on your phone.'), false);
+      return true;
+    }
+    MATCHED = 0;
+    if (b.phone && b.comparing && b.code) {
+      if (!CHIMED.pair) { CHIMED.pair = 1; chime(2); }
       showCode(b.code);
-      id('hp').textContent = t('Enter this code on your phone');
+      id('hh').textContent = t('Check your phone');
+      id('hp').textContent = t('Does your phone show the same code?');
+      id('codecap').textContent = t('Setup code');
       id('hover').hidden = true; id('hb').hidden = true;
       return true;
     }
+    CHIMED.pair = 0;
     var url = 'https://app.salahos.com/ble' + (lang === 'ar' ? '?hl=ar' : '');
     if (id('bqr').getAttribute('data-u') !== url && window.SalahQR) { id('bqr').innerHTML = SalahQR.svg(url); id('bqr').setAttribute('data-u', url); }
     /* A join that failed comes back here with a new code, and says so for a moment. */
-    id('bcap').textContent = b.failed ? t('That didn’t connect. Try again from your phone.') : t('Scan with your phone’s camera');
+    if (!CHIMED.hello) { CHIMED.hello = 1; chime(1); }
+    /* No camera, or it won't scan: the address to type, under the code */
+    id('bcap').innerHTML = esc(b.failed ? t('That didn’t connect. Try again from your phone.') : t('Scan with your phone’s camera, or go to'))
+      + (b.failed ? '' : '<br><b dir="ltr" style="unicode-bidi:isolate;color:var(--on);font-weight:500">app.salahos.com/ble</b>');
     id('hh').textContent = t('Assalamu Alaikum');
     id('hp').textContent = t('Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.');
     id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false;

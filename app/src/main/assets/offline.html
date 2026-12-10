@@ -457,7 +457,9 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
   };
   /* No language step (Dean, Dec 2026): a frame starts in English, or in the language set on it before it shipped,
      and the buyer can change it later in Settings. The picker below stays for a frame that asks for it again. */
-  if (!lang) lang = 'en';
+  /* ...and it is kept, so the site and the phone know it too: the phone's setup then skips its own Language step
+     instead of asking again while the frame carries on without it (Dean's bench test, 9 Dec 2026). */
+  if (!lang) { lang = 'en'; try { if (F && F.setLang) F.setLang('en'); } catch (e) { } }
   if (lang) { mark(lang); begin(); } else {
     screen('pick');
     /* The slowest part of all this is the frame looking at what networks are in range, which it

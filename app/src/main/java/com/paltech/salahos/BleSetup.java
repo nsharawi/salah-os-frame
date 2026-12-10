@@ -81,7 +81,10 @@ final class BleSetup {
     private volatile String joining = "";
     private volatile boolean failed;
     private volatile boolean unlocked;   /* the buyer said the code on the phone matches this one: "Connected" */
-    private volatile boolean comparing;  /* both screens show the same code, waiting for the buyer's Yes */
+    private volatile boolean comparing;
+    private volatile boolean noscan;     /* the phone can't scan: the frame shows the 6 figures large instead of its QR */
+    private volatile String picked = ""; /* the network chosen on the phone: "Waiting for Wi-Fi password..." */
+    private volatile String lastFail = "";
     private byte[] key;                  /* this attempt's AES key, from the key exchange with the phone */     /* the last try did not join: the frame says so under its code */
     private int tries;
     private String oldName;
@@ -105,7 +108,7 @@ final class BleSetup {
         BleSetup b = on;
         try {
             o.put("on", b != null);
-            if (b != null) { o.put("phone", b.phone); o.put("code", b.phone && b.comparing ? b.code : ""); o.put("comparing", b.comparing); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); o.put("unlocked", b.unlocked); }
+            if (b != null) { o.put("phone", b.phone); o.put("code", b.phone && b.comparing ? b.code : ""); o.put("comparing", b.comparing); o.put("noscan", b.noscan); o.put("picked", b.picked); o.put("lastFail", b.lastFail); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); o.put("unlocked", b.unlocked); }
         } catch (Throwable ignored) { }
         return o.toString();
     }
@@ -160,7 +163,7 @@ final class BleSetup {
         nonce = new byte[16];
         SecureRandom r = new SecureRandom();
         r.nextBytes(nonce);
-        code = ""; key = null; comparing = false; unlocked = false;
+        code = ""; key = null; comparing = false; unlocked = false; noscan = false; picked = ""; lastFail = "";
         tries = 0;
     }
 
@@ -204,6 +207,8 @@ final class BleSetup {
                 status("compare", null);
                 return;
             }
+            if ("noscan".equals(t)) { noscan = true; return; }
+            if ("picked".equals(t)) { picked = in.optString("s"); lastFail = ""; return; }
             if ("match".equals(t)) {
                 if (in.optBoolean("ok") && key != null) { comparing = false; unlocked = true; status("matched", null); }
                 else { newSession(); phone = false; state = ""; }   /* not the same: back to the QR, a new code next time */
@@ -216,7 +221,7 @@ final class BleSetup {
                 catch (Throwable bad) { Log.w(T, "could not open the Wi-Fi from the phone"); status("failed", null); return; }
                 JSONObject w = new JSONObject(new String(plain, StandardCharsets.UTF_8));
                 final String ssid = w.optString("s"), sec = w.optString("sec", "wpa2"), pass = w.optString("p");
-                joining = ssid;
+                joining = ssid; picked = ssid;
                 status("joining", null);
                 new Thread(() -> join(ssid, sec, pass), "ble-join").start();
             }
@@ -246,11 +251,11 @@ final class BleSetup {
             } catch (Throwable ignored) { }
             if (after != null) after.joined(ssid);
         } else {
+            /* (Dean's spec, Dec 2026) A wrong password goes back to the password on the phone, with the error, and the
+               frame back to "Waiting for Wi-Fi password..." - the pairing stands, so it's just a retype. */
+            String failedOn = joining;
             try { JSONObject o = new JSONObject(); o.put("reason", "join"); status("failed", o); } catch (Throwable ignored) { }
-            /* Nobody is left hanging: the frame goes back to its code for the phone, with a new code to come on the
-               next try, and the phone goes back to its list of networks. */
-            try { newSession(); } catch (Throwable ignored) { }
-            phone = false; state = ""; joining = ""; failed = true; unlocked = false; comparing = false;
+            state = ""; joining = ""; lastFail = failedOn; picked = failedOn;
         }
     }
 

@@ -73,6 +73,7 @@ final class WebEngine extends Engine {
     @Override View view() { return web; }
     @Override void load(String url) { web.loadUrl(url); }
     @Override void reload() { web.reload(); }
+    @Override void eval(String js, android.webkit.ValueCallback<String> cb) { web.evaluateJavascript(js, cb); }
     @Override void expose(Object bridge, String name) { web.addJavascriptInterface(bridge, name); }
     @Override void clearCache() { web.clearCache(true); }
     @Override void clearAllData() {

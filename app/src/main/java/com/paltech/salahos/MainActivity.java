@@ -170,6 +170,7 @@ public class MainActivity extends Activity {
     /** The walk-in, from walk() to its white fading off the home screen (boot-intro.html, from=boot). */
     private static final long INTRO_MS = 5800;
     private android.webkit.WebView intro;
+    private boolean introLoaded;
     private boolean shown;      /* the page has been faded up; it is not done twice */
     private Drawable mark;      /* the window's backing, the mark on black */
     private long startedAt;
@@ -251,8 +252,7 @@ public class MainActivity extends Activity {
            opens on the animation's last frame and holds it until the first page is ready. Its own black is
            the backing then, with no second mark that could show between the two. */
         boolean cold = !afterUpdate && SystemClock.elapsedRealtime() < COLD_MS;
-        if (cold) mark = null;
-        getWindow().setBackgroundDrawable(mark != null ? mark : new ColorDrawable(Color.BLACK));
+        if (mark != null) getWindow().setBackgroundDrawable(mark);
 
         host = new HostControl(this);
         host.firstVolume();
@@ -292,9 +292,17 @@ public class MainActivity extends Activity {
         web.setAlpha(0f);
         if (cold) {
             try {
+                /* The window's backing is that same held frame, so nothing is drawn over it until the walk-in
+                   starts: the page underneath and the walk-in page stay hidden till then, and nothing that is
+                   still loading (black) can show between the boot animation and the walk-in. */
+                root.setBackgroundColor(Color.TRANSPARENT);
                 intro = new android.webkit.WebView(this);
                 intro.getSettings().setJavaScriptEnabled(true);
-                intro.setBackgroundColor(Color.BLACK);
+                intro.setBackgroundColor(Color.TRANSPARENT);
+                intro.setAlpha(0f);
+                intro.setWebViewClient(new android.webkit.WebViewClient() {
+                    @Override public void onPageFinished(android.webkit.WebView v, String url) { introLoaded = true; }
+                });
                 intro.loadUrl("file:///android_asset/boot-intro.html?from=boot&hold=1&overlay=1");
                 root.addView(intro, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -455,24 +463,47 @@ public class MainActivity extends Activity {
         if (shown) return;
         shown = true;
         long wait = Math.max(0, MIN_SPLASH_MS - (System.currentTimeMillis() - startedAt));
-        if (intro != null) {
-            /* The page is ready under the held logo: it goes up at once, unseen, and the walk-in plays over
-               it. At full white the walk-in page turns clear and the home screen comes up out of the white. */
-            web.setAlpha(1f);
-            root.setBackgroundColor(PAGE_BG);
-            intro.setBackgroundColor(Color.TRANSPARENT);
-            intro.evaluateJavascript("walk()", null);
-            ui.postDelayed(new Runnable() {
-                @Override public void run() {
-                    if (intro == null) return;
-                    root.removeView(intro);
-                    intro.destroy();
-                    intro = null;
-                    getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
-                }
-            }, INTRO_MS);
-            return;
-        }
+        if (intro != null) { settle(SystemClock.elapsedRealtime(), ""); return; }
+        startFade(wait);
+    }
+
+    /* The site draws in stages after it has loaded: black first, then the display, then the next prayer's card
+       as its times arrive (the MWE film, 11 Dec: a second of black and a wrong card). The walk-in waits for the
+       page's text to be there and to have stopped changing, then plays; 15 s at most. */
+    private static final String SETTLED_JS = "(function(){var b=document.body;if(!b||document.readyState!=='complete')return '';"
+            + "var t=(b.innerText||'').replace(/\\s+/g,' ').trim();return t.length>8?t.slice(0,600):'';})()";
+    private void settle(final long from, final String last) {
+        if (intro == null || web == null) return;
+        engine.eval(SETTLED_JS, new android.webkit.ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                boolean empty = v == null || v.length() < 4 || "null".equals(v);
+                boolean late = SystemClock.elapsedRealtime() - from > 15000;
+                if (late || (introLoaded && !empty && v.equals(last))) { walkIn(); return; }
+                ui.postDelayed(new Runnable() { @Override public void run() { settle(from, empty ? "" : v); } }, 450);
+            }
+        });
+    }
+
+    private void walkIn() {
+        if (intro == null) return;
+        /* The page is ready under the held logo: it goes up at once, unseen, and the walk-in plays over it.
+           At full white the walk-in page turns clear and the home screen comes up out of the white. */
+        intro.setAlpha(1f);
+        web.setAlpha(1f);
+        root.setBackgroundColor(PAGE_BG);
+        intro.evaluateJavascript("walk()", null);
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (intro == null) return;
+                root.removeView(intro);
+                intro.destroy();
+                intro = null;
+                getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
+            }
+        }, INTRO_MS);
+    }
+
+    private void startFade(long wait) {
         ui.postDelayed(new Runnable() {
             @Override public void run() {
                 /* The page comes up out of the black rather than the screen going pale first and

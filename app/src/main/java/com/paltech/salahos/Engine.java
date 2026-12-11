@@ -31,6 +31,9 @@ abstract class Engine {
     abstract void resume();
     abstract void pause();
     abstract void destroy();
+    /** Runs js in the main page and hands its result (JSON) to cb on the UI thread. An engine that cannot
+        answers at once with a fixed value, so a caller waiting for the page to settle goes ahead. */
+    void eval(String js, android.webkit.ValueCallback<String> cb) { cb.onReceiveValue("\"engine\""); }
     /** What the page shows, scaled to w x h (or null), handed to s on the UI thread. */
     abstract void capture(int w, int h, Shot s);
 

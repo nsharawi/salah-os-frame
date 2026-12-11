@@ -5,14 +5,15 @@
   behind the activity and under the starting window, so the hand-off from the boot wallpaper into
   Salah OS carries the mark the whole way instead of blinking black in between.
 
-  The artwork is the logo on black with its own margins, so it is drawn to fit, centred, not
+  The artwork is the boot animation's held frame (1280x800, the power-on logo), so the app's window
+  starts on exactly what the boot animation ends on. It is the logo on black with its own margins, so it is drawn to fit, centred, not
   stretched: fitCenter in the activity does the same for the splash it covers.
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@android:color/black" />
     <item>
         <bitmap
-            android:src="@drawable/splash_full"
+            android:src="@drawable/boot_frame"
             android:gravity="center"
             android:filter="true" />
     </item>

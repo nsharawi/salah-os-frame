@@ -165,6 +165,11 @@ public class MainActivity extends Activity {
             ui.postDelayed(this, 30L * 60 * 1000);
         }
     };
+    /** Up to this long after power-on a start counts as straight after the boot animation. */
+    private static final long COLD_MS = 4 * 60 * 1000;
+    /** The walk-in, from walk() to its white fading off the home screen (boot-intro.html, from=boot). */
+    private static final long INTRO_MS = 5800;
+    private android.webkit.WebView intro;
     private boolean shown;      /* the page has been faded up; it is not done twice */
     private Drawable mark;      /* the window's backing, the mark on black */
     private long startedAt;
@@ -242,7 +247,12 @@ public class MainActivity extends Activity {
            mark on the same black that the starting window, the wallpaper and the boot logo show,
            so the moment the app takes over nothing on screen changes. */
         mark = getDrawable(R.drawable.window_logo);
-        if (mark != null) getWindow().setBackgroundDrawable(mark);
+        /* Straight after power-on the boot animation hands over to the walk-in page (boot-intro.html), which
+           opens on the animation's last frame and holds it until the first page is ready. Its own black is
+           the backing then, with no second mark that could show between the two. */
+        boolean cold = !afterUpdate && SystemClock.elapsedRealtime() < COLD_MS;
+        if (cold) mark = null;
+        getWindow().setBackgroundDrawable(mark != null ? mark : new ColorDrawable(Color.BLACK));
 
         host = new HostControl(this);
         host.firstVolume();
@@ -280,6 +290,16 @@ public class MainActivity extends Activity {
            colour and the page fades up through it: the frame is never cut from one screen to
            another, it is only ever lit. */
         web.setAlpha(0f);
+        if (cold) {
+            try {
+                intro = new android.webkit.WebView(this);
+                intro.getSettings().setJavaScriptEnabled(true);
+                intro.setBackgroundColor(Color.BLACK);
+                intro.loadUrl("file:///android_asset/boot-intro.html?from=boot&hold=1&overlay=1");
+                root.addView(intro, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            } catch (Throwable t) { intro = null; }
+        }
 
         setContentView(root);
         /* Right after an update the frame restarts in a few seconds: one "System updating…" screen
@@ -435,6 +455,24 @@ public class MainActivity extends Activity {
         if (shown) return;
         shown = true;
         long wait = Math.max(0, MIN_SPLASH_MS - (System.currentTimeMillis() - startedAt));
+        if (intro != null) {
+            /* The page is ready under the held logo: it goes up at once, unseen, and the walk-in plays over
+               it. At full white the walk-in page turns clear and the home screen comes up out of the white. */
+            web.setAlpha(1f);
+            root.setBackgroundColor(PAGE_BG);
+            intro.setBackgroundColor(Color.TRANSPARENT);
+            intro.evaluateJavascript("walk()", null);
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (intro == null) return;
+                    root.removeView(intro);
+                    intro.destroy();
+                    intro = null;
+                    getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
+                }
+            }, INTRO_MS);
+            return;
+        }
         ui.postDelayed(new Runnable() {
             @Override public void run() {
                 /* The page comes up out of the black rather than the screen going pale first and

@@ -305,6 +305,9 @@ public class MainActivity extends Activity {
                     @Override public void onPageFinished(android.webkit.WebView v, String url) { introLoaded = true; }
                 });
                 intro.loadUrl("file:///android_asset/boot-intro.html?from=boot&hold=1&overlay=1");
+                /* Whatever else happens, the logo is never held for good: after 3 minutes the walk-in plays
+                   over whatever is underneath (the waiting for Wi-Fi gives up at 2). */
+                ui.postDelayed(new Runnable() { @Override public void run() { walkIn(); } }, 180000);
                 root.addView(intro, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             } catch (Throwable t) { intro = null; }

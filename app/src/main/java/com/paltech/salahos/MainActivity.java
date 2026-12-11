@@ -187,7 +187,7 @@ public class MainActivity extends Activity {
     /** Up to this long after power-on a start counts as straight after the boot animation. */
     private static final long COLD_MS = 4 * 60 * 1000;
     /** The walk-in, from walk() to it having faded off the screen underneath (boot-intro.html, overlay=1). */
-    private static final long INTRO_MS = 3300;
+    private static final long INTRO_MS = 3600;
     private android.webkit.WebView intro;
     private boolean introLoaded;
     private boolean walking;

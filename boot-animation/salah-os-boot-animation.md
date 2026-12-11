@@ -91,7 +91,7 @@ Commit f001ac8 already keeps the mark up while a frame that has reached the site
    - the frame has never been set up (`net_done` false and no cached site), or
    - the saved network has really failed after the grace period: Android reports it can't join (wrong password, network gone), or there is still no connection after the 2 minutes, **and** there is no cached home screen to show.
 
-   A set-up frame that is offline shows its home screen from cache, with the existing small "no connection" indication. The Wi-Fi screens open only when the owner asks for them (Settings, Network & internet).
+   A set-up frame that is offline keeps its home screen from cache, and the Wi-Fi screens **never come up by themselves**. Instead the owner is nudged with a red dot on Settings (see salah-os-wifi-offline.md), and opens Wi-Fi from there.
 4. **With the boot animation:** the walk-in starts as soon as the cached page has drawn (usually a second or two after Android finishes), not when Wi-Fi joins. Point `next=` at the home URL, and let the page come up from cache behind the white.
 
 **Test (on the MWE and an Onn):**

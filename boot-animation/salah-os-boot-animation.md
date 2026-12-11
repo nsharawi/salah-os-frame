@@ -1,4 +1,4 @@
-# Salah OS boot animation: handoff
+# Salah OS boot animation
 
 Dean has approved the design and timing in this folder. Your job is to put it on the frame. The files are ready, but nothing in the app has been wired up yet.
 

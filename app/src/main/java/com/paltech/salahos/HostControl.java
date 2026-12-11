@@ -235,7 +235,8 @@ public class HostControl {
                         try {
                             DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
                             last = "ok";
-                            dpm.reboot(new ComponentName(act, Admin.class));
+                            act.darkForRestart();
+                        dpm.reboot(new ComponentName(act, Admin.class));
                         } catch (Throwable t) { last = "error: " + t; act.hideRestarting(); }
                         return;
                     }
@@ -411,6 +412,7 @@ public class HostControl {
                 try {
                     if (FrameWifi.isOwner(act)) {
                         DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                        act.darkForRestart();
                         dpm.reboot(new ComponentName(act, Admin.class));
                         return;
                     }

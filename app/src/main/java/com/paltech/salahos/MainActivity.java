@@ -96,6 +96,25 @@ public class MainActivity extends Activity {
     static final int RESTART = 0, POWER_OFF = 1, RESET = 2, UPDATE = 3;
     /* set when this start is the one right after an update: the frame shows "System updating…" and restarts, without the page */
     private boolean afterUpdate;
+    /** Just before a restart: the screen goes dark (the backlight to its lowest, the window black), so Android's own
+        "Shutting down" box, drawn over every app, is never seen. Only this window asks for it, so the brightness is
+        back to normal when the frame starts again. Blocks the caller for a moment so the change is on screen. */
+    void darkForRestart() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (restartView != null) restartView.animate().alpha(0f).setDuration(250).start();
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.screenBrightness = 0f;
+                    getWindow().setAttributes(lp);
+                    getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+                    if (root != null) root.setBackgroundColor(Color.BLACK);
+                } catch (Throwable ignored) { }
+            }
+        });
+        try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+    }
+
     void showRestarting(final int kind) {
         /* read now: a reset clears the saved language a moment later */
         final boolean ar = "ar".equals(getSharedPreferences("frame", MODE_PRIVATE).getString("ui_lang", ""));
@@ -231,7 +250,12 @@ public class MainActivity extends Activity {
                             @Override public void run() {
                                 try {
                                     android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
-                                    dpm.reboot(new android.content.ComponentName(MainActivity.this, Admin.class));
+                                    /* dark first, so Android's "Shutting down" box is never seen */
+                                    new Thread(new Runnable() { @Override public void run() {
+                                        darkForRestart();
+                                        try { dpm.reboot(new android.content.ComponentName(MainActivity.this, Admin.class)); }
+                                        catch (Throwable t) { android.util.Log.w("SalahOS", "restart after update: " + t); }
+                                    } }).start();
                                 } catch (Throwable t) { android.util.Log.w("SalahOS", "restart after update: " + t); }
                             }
                         }, 8000);

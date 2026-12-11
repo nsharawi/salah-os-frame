@@ -35,12 +35,21 @@ The site needs to know the frame's Wi-Fi state without polling a shell command. 
 
 - No full-screen Wi-Fi or "Just a moment" page for a set-up frame. That is only for a frame never set up, or one with nothing cached to show (see salah-os-boot-animation.md, section 3).
 - No reload of the page when Wi-Fi returns.
-- No toast or pop-up over the display.
+- No toast or pop-up over the display. The only signs are the Wi-Fi icon and the red dot.
 
-## Open question for Dean
+## Wi-Fi icon on the display (Dean, 11 Dec 2026)
 
-The gear only shows when someone taps the display. If nobody taps, nobody sees the dot. Is that enough, or should a small Wi-Fi-off icon also sit on the display itself (for example beside the weather) after a longer time offline?
+A small Wi-Fi status icon sits on the display at all times, so anyone can see at a glance whether the frame is connected. No tap is needed.
+
+- **Where:** in the top corner next to the weather, at the end of that row (it mirrors in Arabic). Not in the middle, which belongs to the prayer times and countdown.
+- **Connected:** the Material outline "wifi" icon, quiet, in the weather text's colour.
+- **Offline (after the same 2 minutes) or the network fails:** it changes to "wifi_off" in the error colour. The home screen stays exactly as it is. Tapping the icon opens Settings › Network & internet › Wi-Fi.
+- **While joining at start-up:** keep the last state, or no icon. Never show the off icon during the first 2 minutes.
+- **Style:** Material outline style like the other icons, 2 px stroke, sized to match the weather icon so it reads across the room. Colours from theme tokens only. In the high-contrast themes it takes the theme colour at full strength.
+- **Night screen:** hide the icon unless the frame is offline.
+- **Wording:** none on the display, only the icon. Its accessible label is "Wi-Fi connected" / "No Wi-Fi".
 
 **New strings need Arabic:**
+- Wi-Fi connected: الواي فاي متصل
 - No Wi-Fi: لا يوجد واي فاي
 - Not connected: غير متصل (already in the `AR` dictionary)

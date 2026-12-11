@@ -99,8 +99,9 @@ final class GeckoEngine extends Engine {
         view.setSession(session);
         /* Until the page's first paint GeckoView shows its own white surface, which flashed white on every opening
            of technician mode (Dean, 11 Dec 2026). The overlay is covered in the technician page's background (M3 dark
-           surface, tech.html --bg). The display is left alone: it fades up over the boot wallpaper on purpose. */
-        if (overlay) try { view.coverUntilFirstPaint(0xFF0F1416); }
+           surface, tech.html --bg). The display is covered in black, like the boot animation before it: on the MWE it
+           showed about 3 s of plain white between the boot animation and the first screen (Dean's boot video). */
+        try { view.coverUntilFirstPaint(overlay ? 0xFF0F1416 : Color.BLACK); }
         catch (Throwable t) { Log.w(T, "no first-paint cover: " + t); }
     }
 

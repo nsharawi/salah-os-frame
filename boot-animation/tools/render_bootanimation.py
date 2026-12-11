@@ -50,10 +50,13 @@ async def main():
         for f in list((tmp / 'part0').iterdir()) + list((tmp / 'part1').iterdir()):
             Image.open(f).rotate(ROT, expand=True).save(f)
         DW, DH = H, W
-    (tmp / 'desc.txt').write_text(f"{DW} {DH} {FPS}\nc 1 0 part0\np 0 0 part1\n")
+    # The power-on logo is already on screen when the animation starts, so it opens on the still logo:
+    # part0's fade-in from black read as the logo going away and coming back (Dean, 11 Dec). --fade keeps it.
+    FADE = '--fade' in sys.argv
+    (tmp / "desc.txt").write_text(f"{DW} {DH} {FPS if FADE else 5}\n" + ("c 1 0 part0\n" if FADE else "") + "p 0 0 part1\n")
     with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_STORED) as z:
         z.write(tmp / 'desc.txt', 'desc.txt')
-        for part in ('part0', 'part1'):
+        for part in (('part0', 'part1') if FADE else ('part1',)):
             for f in sorted((tmp / part).iterdir()):
                 z.write(f, f'{part}/{f.name}')
     shutil.rmtree(tmp)

@@ -317,16 +317,19 @@ public class MainActivity extends Activity {
         web.setAlpha(0f);
         if (cold) {
             try {
-                /* The window's backing is that same held frame, so nothing is drawn over it until the walk-in
-                   starts: the page underneath and the walk-in page stay hidden till then, and nothing that is
-                   still loading (black) can show between the boot animation and the walk-in. */
+                /* The window's backing is that same held frame, so nothing still loading (black) can show between
+                   the boot animation and the walk-in page; the page underneath stays hidden until the walk-in. */
                 root.setBackgroundColor(Color.TRANSPARENT);
                 intro = new android.webkit.WebView(this);
                 intro.getSettings().setJavaScriptEnabled(true);
                 intro.setBackgroundColor(Color.TRANSPARENT);
                 intro.setAlpha(0f);
                 intro.setWebViewClient(new android.webkit.WebViewClient() {
-                    @Override public void onPageFinished(android.webkit.WebView v, String url) { introLoaded = true; }
+                    @Override public void onPageFinished(final android.webkit.WebView v, String url) {
+                        introLoaded = true;
+                        /* shown as soon as it has drawn, so the word's light keeps moving while the frame waits */
+                        v.postDelayed(new Runnable() { @Override public void run() { v.setAlpha(1f); } }, 200);
+                    }
                 });
                 intro.loadUrl("file:///android_asset/boot-intro.html?from=boot&hold=1&overlay=1");
                 /* Whatever else happens, the logo is never held for good: after 3 minutes the walk-in plays

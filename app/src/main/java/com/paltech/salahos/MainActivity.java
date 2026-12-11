@@ -171,6 +171,7 @@ public class MainActivity extends Activity {
     private static final long INTRO_MS = 4400;
     private android.webkit.WebView intro;
     private boolean introLoaded;
+    private boolean walking;
     private boolean shown;      /* the page has been faded up; it is not done twice */
     private Drawable mark;      /* the window's backing, the mark on black */
     private long startedAt;
@@ -468,24 +469,36 @@ public class MainActivity extends Activity {
     }
 
     /* The site draws in stages after it has loaded: black first, then the display, then the next prayer's card
-       as its times arrive (the MWE film, 11 Dec: a second of black and a wrong card). The walk-in waits for the
-       page's text to be there and to have stopped changing, then plays; 15 s at most. */
+       as its times arrive (the MWE film, 11 Dec: a second of black and a wrong card). The walk-in waits until the
+       page's text is there and has held for a moment, then plays; 12 s at most. The check runs on its own timer:
+       WebView drops a script's answer when the page navigates under it (pd -> pd?lang), and a loop that waited
+       for that answer stopped for good and left the logo up (1.0.175, 11 Dec). */
     private static final String SETTLED_JS = "(function(){var b=document.body;if(!b||document.readyState!=='complete')return '';"
-            + "var t=(b.innerText||'').replace(/\\s+/g,' ').trim();return t.length>8?t.slice(0,600):'';})()";
-    private void settle(final long from, final String last) {
-        if (intro == null || web == null) return;
-        engine.eval(SETTLED_JS, new android.webkit.ValueCallback<String>() {
-            @Override public void onReceiveValue(String v) {
-                boolean empty = v == null || v.length() < 4 || "null".equals(v);
-                boolean late = SystemClock.elapsedRealtime() - from > 15000;
-                if (late || (introLoaded && !empty && v.equals(last))) { walkIn(); return; }
-                ui.postDelayed(new Runnable() { @Override public void run() { settle(from, empty ? "" : v); } }, 450);
+            + "var t=(b.innerText||'').replace(/\\s+/g,' ').trim();return t.length>8?'ok':'';})()";
+    private volatile long textSince = 0;
+    private void settle(final long from, final String unused) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (intro == null || web == null || isFinishing()) return;
+                long now = SystemClock.elapsedRealtime();
+                if (now - from > 12000 || (introLoaded && textSince > 0 && now - textSince > 900)) { walkIn(); return; }
+                try {
+                    engine.eval(SETTLED_JS, new android.webkit.ValueCallback<String>() {
+                        @Override public void onReceiveValue(String v) {
+                            boolean ok = v != null && v.contains("ok");
+                            if (!ok) textSince = 0;
+                            else if (textSince == 0) textSince = SystemClock.elapsedRealtime();
+                        }
+                    });
+                } catch (Throwable ignored) { }
+                ui.postDelayed(this, 300);
             }
         });
     }
 
     private void walkIn() {
-        if (intro == null) return;
+        if (intro == null || walking) return;
+        walking = true;
         /* The page is ready under the held logo: it goes up at once, unseen, and the walk-in plays over it,
            fading off it while the arch comes forward (no white: the next screen may itself be white). */
         intro.setAlpha(1f);

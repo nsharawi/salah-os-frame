@@ -25,12 +25,12 @@
   html.clear, html.clear body { background: transparent; }
   .frame { display: none; }
   .overlay .frame { display: inline; }
-  .overlay.go .word { animation: fadeOut calc(var(--t) * .5s) both; }
-  .overlay.go .fx { animation: fadeOut calc(var(--t) * .6s) calc(var(--t) * .5s) both; }
-  #stage.overlay.go .logo { animation: walkIn calc(var(--t) * 2s) calc(var(--t) * .5s) linear both; }
-  .overlay.go .fade-white { animation: fadeIn calc(var(--t) * 1.1s) calc(var(--t) * 1.3s) ease-in both; }
-  .overlay.go .logo-wrap { animation: hideAt 0s calc(var(--t) * 2.5s) forwards; }
-  .overlay.go .white { animation: lightOut calc(var(--t) * .44s) calc(var(--t) * 2.45s) forwards; }
+  .overlay.go .word { animation: fadeOut calc(var(--t) * .8s) ease-in-out both; }
+  .overlay.go .fx { animation: fadeOut calc(var(--t) * .6s) calc(var(--t) * 1s) both; }
+  #stage.overlay.go .logo { animation: walkIn calc(var(--t) * 2s) calc(var(--t) * 1s) linear both; }
+  .overlay.go .fade-white { animation: fadeIn calc(var(--t) * 1.1s) calc(var(--t) * 1.8s) ease-in both; }
+  .overlay.go .logo-wrap { animation: hideAt 0s calc(var(--t) * 3s) forwards; }
+  .overlay.go .white { animation: lightOut calc(var(--t) * .44s) calc(var(--t) * 2.95s) forwards; }
   @keyframes hideAt { to { visibility: hidden; } }
   @keyframes lightOut { 0% { opacity: 1; } 41% { opacity: 1; } 100% { opacity: 0; } }
 

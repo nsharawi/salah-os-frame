@@ -17,20 +17,22 @@
   .word { font-family: 'Cairo', system-ui, sans-serif; font-weight: 400; font-size: 7.37px; fill: #fff; }
   .white { background: #fff; opacity: 0; pointer-events: none; }
   .app { opacity: 0; }
-  /* In the app (overlay=1) there is no white: whatever screen comes next (the home screen, or the white Wi-Fi
-     setup) is already underneath, and the walk-in fades off it while the arch is still coming forward. */
-  .overlay .app, .overlay .white, .overlay .fade-white { display: none; }
+  /* In the app (overlay=1): a doorway into light. The black is a wall with the arch cut out of it (.frame),
+     growing with the arch. As you walk in, the arch's colours brighten to white, the white fills the screen as you
+     pass through, and then the white fades off whatever screen comes next (Dean, 11 Dec: "walking into heaven:
+     a bright light you hit, and then it shows you where you land"). Shorter than the preview: the frame has booted. */
+  .overlay .app { display: none; }
   html.clear, html.clear body { background: transparent; }
-  /* A doorway: the black around the arch is a wall with the arch cut out of it (.frame), so as the arch comes
-     forward the next screen is seen through the opening, and once you are through, it is all there is. The
-     arch's colour clears first, so the doorway opens onto the next screen, then the walk-in carries you
-     through it. Shorter than the preview: the frame is already booted. */
   .frame { display: none; }
   .overlay .frame { display: inline; }
   .overlay.go .word { animation: fadeOut calc(var(--t) * .5s) both; }
-  .overlay.go .fill { animation: fadeOut calc(var(--t) * .8s) calc(var(--t) * .3s) ease-in-out both; }
-  .overlay.go .fx { animation: fadeOut calc(var(--t) * .5s) calc(var(--t) * .3s) both; }
-  #stage.overlay.go .logo { animation: walkIn calc(var(--t) * 1.8s) calc(var(--t) * .5s) linear both; }
+  .overlay.go .fx { animation: fadeOut calc(var(--t) * .6s) calc(var(--t) * .5s) both; }
+  #stage.overlay.go .logo { animation: walkIn calc(var(--t) * 2s) calc(var(--t) * .5s) linear both; }
+  .overlay.go .fade-white { animation: fadeIn calc(var(--t) * 1.1s) calc(var(--t) * 1.3s) ease-in both; }
+  .overlay.go .logo-wrap { animation: hideAt 0s calc(var(--t) * 2.5s) forwards; }
+  .overlay.go .white { animation: lightOut calc(var(--t) * 1.2s) calc(var(--t) * 2.45s) forwards; }
+  @keyframes hideAt { to { visibility: hidden; } }
+  @keyframes lightOut { 0% { opacity: 1; } 15% { opacity: 1; } 100% { opacity: 0; } }
 
   .go .logo { animation: logoIn calc(var(--t) * .7s) ease-out both,
                          walkIn calc(var(--t) * 2s) calc(var(--t) * 2.3s) linear both; }

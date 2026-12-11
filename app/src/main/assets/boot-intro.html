@@ -17,9 +17,15 @@
   .word { font-family: 'Cairo', system-ui, sans-serif; font-weight: 400; font-size: 7.37px; fill: #fff; }
   .white { background: #fff; opacity: 0; pointer-events: none; }
   .app { opacity: 0; }
-  .overlay .app { display: none; }
+  /* In the app (overlay=1) there is no white: whatever screen comes next (the home screen, or the white Wi-Fi
+     setup) is already underneath, and the walk-in fades off it while the arch is still coming forward. */
+  .overlay .app, .overlay .white, .overlay .fade-white { display: none; }
   html.clear, html.clear body { background: transparent; }
-  html.clear .logo-wrap { visibility: hidden; }
+  html.clear #stage { background: #000; }
+  /* the black around the arch lifts first, so the arch comes forward over the next screen, then it dissolves */
+  .overlay.go { animation: bgOut calc(var(--t) * .8s) calc(var(--t) * 2.3s) ease-in-out both; }
+  .overlay.go .logo-wrap { animation: fadeOut calc(var(--t) * .9s) calc(var(--t) * 3.2s) ease-in both; }
+  @keyframes bgOut { to { background-color: rgba(0,0,0,0); } }
 
   .go .logo { animation: logoIn calc(var(--t) * .7s) ease-out both,
                          walkIn calc(var(--t) * 2s) calc(var(--t) * 2.3s) linear both; }
@@ -115,7 +121,7 @@
 
   window.walk = function () {
     play();
-    if (overlay) setTimeout(() => document.documentElement.classList.add('clear'), 4300 * t);
+    if (overlay) document.documentElement.classList.add('clear');
   };
 
   function start() {

@@ -167,8 +167,8 @@ public class MainActivity extends Activity {
     };
     /** Up to this long after power-on a start counts as straight after the boot animation. */
     private static final long COLD_MS = 4 * 60 * 1000;
-    /** The walk-in, from walk() to its white fading off the home screen (boot-intro.html, from=boot). */
-    private static final long INTRO_MS = 5800;
+    /** The walk-in, from walk() to it having faded off the screen underneath (boot-intro.html, overlay=1). */
+    private static final long INTRO_MS = 4400;
     private android.webkit.WebView intro;
     private boolean introLoaded;
     private boolean shown;      /* the page has been faded up; it is not done twice */
@@ -486,8 +486,8 @@ public class MainActivity extends Activity {
 
     private void walkIn() {
         if (intro == null) return;
-        /* The page is ready under the held logo: it goes up at once, unseen, and the walk-in plays over it.
-           At full white the walk-in page turns clear and the home screen comes up out of the white. */
+        /* The page is ready under the held logo: it goes up at once, unseen, and the walk-in plays over it,
+           fading off it while the arch comes forward (no white: the next screen may itself be white). */
         intro.setAlpha(1f);
         web.setAlpha(1f);
         root.setBackgroundColor(PAGE_BG);

@@ -61,6 +61,40 @@ Use `/product/media` instead if that's where the original lives. For units sold 
 - Open `web/boot-intro.html` with no parameters. It loops every 9 s, with a placeholder home screen behind it.
 - Add `&slow=1` to play it at one-third speed.
 
+## 3. Open straight to the home screen: don't wait for Wi-Fi
+
+**Dean's requirement:** the frame must not sit on a waiting screen at power-up, and it must never visibly reload once Wi-Fi arrives.
+
+**Why this is needed.** The Wi-Fi chip can't connect until Android has loaded its driver and Wi-Fi service, partway through boot. Then it still has to scan, join and get an address. On the MWE (RK3326) that takes from 10 seconds to well over a minute after the screen first lights. Firmware tweaks (fixed IP, fewer services) shave a few seconds, but the frame will never be online the moment it powers on. So the app has to stop waiting for the network.
+
+### What the current boot does
+
+From Dean's video of the MWE bench frame, 11 Dec 2026, `mwe-gecko` around build 33/34:
+- Two different logos: one at about 0:06–0:21, then a jump to a smaller one with a bolder wordmark at about 0:22–0:43.
+- About **10 s of plain black** (the GeckoView first-paint cover) before the home screen pops in at about 0:53.
+- On other boots the app opened its offline pages and showed "Just a moment / Connecting to your saved Wi-Fi."
+
+Commit f001ac8 already keeps the mark up while a frame that has reached the site before waits for Wi-Fi. That is better, but it still **waits**, for up to 2 minutes on the MWE.
+
+### What to build instead
+
+1. **Load the home screen at once, online or not.** For a frame that has reached the site before (`net_done`), load `homeUrl()` immediately at start. Do not hold it behind `waitForNetwork()` / `BOOT_NET_WAIT_MS`. The site is already a PWA:
+   - `sw.js` serves the page from its cache when there is no network.
+   - The display keeps the masjid's schedule.
+
+   So the frame shows today's prayer times straight from what it saved last time.
+   - Check that GeckoView on the MWE registers and uses the site's service worker.
+   - If it doesn't, keep an offline copy in the app instead: the last good page and schedule, served through the existing request interception.
+2. **No reload when Wi-Fi comes back.** With the page already on screen, don't call `engine.load(homeUrl())` again when the network arrives (`waitForNetwork`, `retry`, `tryHome`). The page refreshes its own data in the background with `fetch` (schedule, weather, Library, settings). The screen updates in place with no navigation, no white and no flash.
+   - `PFRefresh` already reloads the site only when nothing is playing, open or alerting. That rule still applies.
+3. **The offline setup pages only when there is truly nothing to show.** That is a frame never set up (`net_done` false and no cached site), or a cached page that cannot load. A set-up frame that is offline shows its home screen with the existing "no connection" indication, never the Wi-Fi screens, unless the owner opens them.
+4. **With the boot animation:** the walk-in starts as soon as the cached page has drawn (usually a second or two after Android finishes), not when Wi-Fi joins. Point `next=` at the home URL, and let the page come up from cache behind the white.
+
+**Test (on the MWE and an Onn):**
+- **Unplug the router, then restart.** The frame must reach the home screen with today's times, without a waiting screen.
+- **Plug the router back in.** Weather and anything new must appear without the page reloading.
+- **Run the same two checks in Arabic.**
+
 ## Timeline (`from=boot`, seconds)
 
 | t | Event |

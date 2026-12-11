@@ -256,6 +256,8 @@ public class Tech {
             android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
             if (dpm == null || !dpm.isDeviceOwnerApp(act.getPackageName())) return "no:not the device owner";
             dpm.setGlobalSetting(new ComponentName(act, Admin.class), Settings.Global.ADB_ENABLED, on ? "1" : "0");
+            /* A technician's choice wins: setup no longer turns it off on its own. */
+            act.getSharedPreferences("frame", Context.MODE_PRIVATE).edit().remove("setup_channel").commit();
             android.util.Log.i("SalahTech", "usb debugging set " + (on ? "on" : "off") + " from technician mode");
             return usbDebugOn() ? "on" : "off";
         } catch (Throwable t) { return "no:" + t.getClass().getSimpleName(); }

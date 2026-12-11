@@ -1099,8 +1099,10 @@ public class HostControl {
         try {
             DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
             if (dpm == null || !dpm.isDeviceOwnerApp(act.getPackageName())) return false;
+            /* Close it again later only if it was off: debugging a technician or the bench turned on stays on. */
+            boolean wasOn = android.provider.Settings.Global.getInt(act.getContentResolver(), android.provider.Settings.Global.ADB_ENABLED, 0) == 1;
             dpm.setGlobalSetting(new ComponentName(act, Admin.class), android.provider.Settings.Global.ADB_ENABLED, "1");
-            prefs.edit().putBoolean("setup_channel", true).commit();
+            if (!wasOn) prefs.edit().putBoolean("setup_channel", true).commit();
             Log.i(TAG, "control channel opened for first setup");
             /* Up to about a minute: right after a reset the frame's own start-up script may still be adding the app's
                key to the ones the channel trusts. */

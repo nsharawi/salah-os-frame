@@ -423,6 +423,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'Scan with your phone’s camera, or go to': 'امسحه بكاميرا هاتفك، أو افتح',
     'Connected to Wi-Fi': 'تم الاتصال بالواي فاي',
     'This takes a few seconds.': 'يستغرق ذلك بضع ثوانٍ.',
+    'Connecting to your saved Wi-Fi.': 'جارٍ الاتصال بشبكة الواي فاي المحفوظة.',
     'Finish choosing your masjid and how it looks and sounds on your phone.': 'أكمل من هاتفك اختيار مسجدك وشكل الجهاز وصوته.',
     'Paired with your phone': 'تم الاقتران بهاتفك',
     'Next, choose your Wi-Fi on your phone.': 'التالي: اختر شبكة الواي فاي من هاتفك.',
@@ -506,7 +507,9 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     id('wp').textContent = t('Getting everything ready.');
     id('hh').textContent = t('Set up from your phone');
     var b = id('wifi');
-    if (F && F.openWifi) { b.textContent = t('Wi-Fi settings'); b.onclick = function () { F.openWifi(); }; }
+    /* A frame that runs its own Wi-Fi (device owner) keeps people in Salah OS: its own list, not Android's Settings. */
+    if (OWNED_EARLY()) { b.textContent = t('Choose Wi-Fi on this device'); b.onclick = ownList; }
+    else if (F && F.openWifi) { b.textContent = t('Wi-Fi settings'); b.onclick = function () { F.openWifi(); }; }
     b.hidden = true;   /* only offered once the frame knows it is stuck, not while it is starting */
     startOverReady();
     /* A frame that runs its own Wi-Fi shows its own list: nothing to scan, no phone to find. The
@@ -551,6 +554,12 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
   }
   /* The frame's own list instead: the hotspot goes down first, since the frame cannot look for
      networks while it is broadcasting one. */
+  function OWNED_EARLY() { try { return !!(F && F.wifiOwned && F.wifiOwned()); } catch (e) { return false; } }
+  /* When the frame starts with a network already saved, the app comes up before Android has rejoined it.
+     That is not an outage, so for the first minute the frame says it is connecting instead of asking for help
+     (MWE bench, 11 Dec 2026: the "Wi-Fi settings" screen showed on every power-up, then cleared by itself). */
+  var RETRY0 = 0, RETRY_GRACE = 60000;
+
   function ownList() {
     clearInterval(TICK); TICK = 0; FROMHOT = true;
     try { if (F.netEnd) F.netEnd(); } catch (e) { }
@@ -936,6 +945,9 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
       id('wh').textContent = t('Let’s get you connected');
       id('wp').textContent = t('Prayer times come from the internet, so this is the one thing to set up. Everything starts by itself afterwards.');
       id('wifi').hidden = !(F && F.openWifi);
+    } else if (d.phase === 'retry' && (RETRY0 = RETRY0 || Date.now()) && Date.now() - RETRY0 < RETRY_GRACE) {
+      stage('Just a moment', t('Connecting to your saved Wi-Fi.'), false);
+      return;
     } else if (d.phase === 'retry') {
       /* this frame knows a network and simply cannot reach it */
       why.hidden = true;

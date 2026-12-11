@@ -30,6 +30,8 @@ jobs:
           fi
           # a build from main never opens a test build; a work-branch build (apk-test) opens the one asked for
           WEB=""; [ "$GITHUB_REF_NAME" != main ] && WEB="${{ inputs.web }}" && WEB="${WEB:-$GITHUB_REF_NAME}"
+          # web=live: a work-branch test copy that opens the live site (e.g. the MWE image with its new WebView)
+          [ "$WEB" = live ] && WEB=""
           if [ -n "$WEB" ]; then echo "Opens: app.salahos.com/t/$WEB/pd.html"; else echo "Opens: the live site"; fi
           gradle :app:assembleDebug --no-daemon --stacktrace -PvCode=$((100 + GITHUB_RUN_NUMBER)) -PvName=1.0.$GITHUB_RUN_NUMBER -Pweb="$WEB"
       - uses: actions/upload-artifact@v4

@@ -328,7 +328,15 @@ public class MainActivity extends Activity {
                     @Override public void onPageFinished(final android.webkit.WebView v, String url) {
                         introLoaded = true;
                         /* shown as soon as it has drawn, so the word's light keeps moving while the frame waits */
-                        v.postDelayed(new Runnable() { @Override public void run() { v.setAlpha(1f); } }, 200);
+                        v.postDelayed(new Runnable() { @Override public void run() {
+                            v.setAlpha(1f);
+                            /* the page underneath goes up now, behind it, not at the walk-in: putting it up then
+                               stalled the screen for half a second and swallowed the word's fade (1.0.183) */
+                            if (web != null && root != null) {
+                                web.setAlpha(1f);
+                                root.setBackgroundColor(PAGE_BG);
+                            }
+                        } }, 200);
                     }
                 });
                 intro.loadUrl("file:///android_asset/boot-intro.html?from=boot&hold=1&overlay=1");
@@ -534,7 +542,7 @@ public class MainActivity extends Activity {
         intro.setAlpha(1f);
         web.setAlpha(1f);
         root.setBackgroundColor(PAGE_BG);
-        intro.evaluateJavascript("walk()", null);
+        intro.evaluateJavascript("requestAnimationFrame(function(){requestAnimationFrame(walk)})", null);
         ui.postDelayed(new Runnable() {
             @Override public void run() {
                 if (intro == null) return;

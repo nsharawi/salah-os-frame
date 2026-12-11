@@ -46,6 +46,15 @@ public class MainActivity extends Activity {
     private static final long RETRY_MS = 15000;
     /** How long a frame that has been on Wi-Fi is given to rejoin it at start before saying it cannot. */
     private static final long NET_WAIT_MS = 30000;
+    /* The MWE-004 (RK3326) rejoins its saved Wi-Fi well after the app is up: 30 s was not enough, and every power-up
+       showed the Wi-Fi screens before the frame connected by itself (Dean's bench, 11 Dec 2026). */
+    private static final boolean SLOW_WIFI = "MWE-004".equals(android.os.Build.MODEL)
+            || String.valueOf(android.os.Build.BOARD).toLowerCase(java.util.Locale.ROOT).contains("rk3326")
+            || String.valueOf(android.os.Build.HARDWARE).startsWith("rk30");
+    private static final long BOOT_NET_WAIT_MS = SLOW_WIFI ? 120000 : NET_WAIT_MS;
+    /** Until when a failed first load means "the Wi-Fi is still coming up", not "there is no network". */
+    private long bootWaitUntil = 0;
+    private boolean netWaiting = false;
 
     /** The site, told which language the frame was set to, so the wizard does not ask again. */
     private String homeUrl() {
@@ -249,7 +258,11 @@ public class MainActivity extends Activity {
                the site's own address came back as a failure. */
             @Override public void visible(String url) { if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) showPage(); }
             @Override public void finished(String url) { pageFinished(url); }
-            @Override public void failed() { goOffline(); }
+            @Override public void failed() {
+                /* Joined but not yet through to the internet right after a start: keep the mark up and keep waiting. */
+                if (host.netDone() && SystemClock.elapsedRealtime() < bootWaitUntil) { if (!netWaiting) waitForNetwork(bootWaitUntil); return; }
+                goOffline();
+            }
             @Override public void gone() { ui.post(new Runnable() { @Override public void run() { recreate(); } }); }
         });
         web = engine.view();
@@ -277,7 +290,8 @@ public class MainActivity extends Activity {
            wizard is a file in this app, so when there is no network it goes up at once and the
            site is tried again in the background; the frame is on its first screen while it would
            otherwise still have been staring at black. */
-        if (hasNetwork()) engine.load(homeUrl());
+        if (host.netDone()) bootWaitUntil = SystemClock.elapsedRealtime() + BOOT_NET_WAIT_MS;
+        if (SLOW_WIFI ? usable() : hasNetwork()) engine.load(homeUrl());
         else if (host.netDone()) {
             /* A frame that has been on Wi-Fi starts faster than its Wi-Fi does: the app is up a
                few seconds before the radio has rejoined. Going straight to the no-network screens
@@ -285,7 +299,7 @@ public class MainActivity extends Activity {
                itself, and looked exactly like a frame that had forgotten its Wi-Fi. So it waits,
                with the mark still on the screen, and only gives up after long enough that the
                network is really not coming. */
-            waitForNetwork(SystemClock.elapsedRealtime() + NET_WAIT_MS);
+            waitForNetwork(bootWaitUntil);
         } else {
             /* A setup that was begun and never got the frame onto a network starts again from the
                first screen, rather than picking up halfway through with a language somebody chose
@@ -324,11 +338,12 @@ public class MainActivity extends Activity {
     }
 
     private void waitForNetwork(final long until) {
+        netWaiting = true;
         ui.postDelayed(new Runnable() {
             @Override public void run() {
-                if (web == null || isFinishing()) return;
-                if (usable()) { loadFailed = false; engine.load(homeUrl()); }
-                else if (SystemClock.elapsedRealtime() >= until) { if (hasNetwork()) { loadFailed = false; engine.load(homeUrl()); } else goOffline(); }
+                if (web == null || isFinishing()) { netWaiting = false; return; }
+                if (usable()) { netWaiting = false; loadFailed = false; engine.load(homeUrl()); }
+                else if (SystemClock.elapsedRealtime() >= until) { netWaiting = false; if (hasNetwork()) { loadFailed = false; engine.load(homeUrl()); } else goOffline(); }
                 else ui.postDelayed(this, 500);
             }
         }, 500);

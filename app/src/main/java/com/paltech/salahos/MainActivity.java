@@ -113,6 +113,12 @@ public class MainActivity extends Activity {
             }
         });
         try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+        /* Then the screen off altogether: dimming alone still let the box show on the restart after an update
+           (Dean, 11 Dec). Android does not wake a screen that is off to show it. */
+        try {
+            ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).lockNow();
+            Thread.sleep(300);
+        } catch (Throwable t) { android.util.Log.w("SalahOS", "screen off before restart: " + t); }
     }
 
     void showRestarting(final int kind) {

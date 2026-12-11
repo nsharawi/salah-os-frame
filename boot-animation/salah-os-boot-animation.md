@@ -87,7 +87,11 @@ Commit f001ac8 already keeps the mark up while a frame that has reached the site
    - If it doesn't, keep an offline copy in the app instead: the last good page and schedule, served through the existing request interception.
 2. **No reload when Wi-Fi comes back.** With the page already on screen, don't call `engine.load(homeUrl())` again when the network arrives (`waitForNetwork`, `retry`, `tryHome`). The page refreshes its own data in the background with `fetch` (schedule, weather, Library, settings). The screen updates in place with no navigation, no white and no flash.
    - `PFRefresh` already reloads the site only when nothing is playing, open or alerting. That rule still applies.
-3. **The offline setup pages only when there is truly nothing to show.** That is a frame never set up (`net_done` false and no cached site), or a cached page that cannot load. A set-up frame that is offline shows its home screen with the existing "no connection" indication, never the Wi-Fi screens, unless the owner opens them.
+3. **The Wi-Fi / "Just a moment" screens only for a real problem (Dean).** They never show on a normal start, and never just because Wi-Fi is still joining. They show only when:
+   - the frame has never been set up (`net_done` false and no cached site), or
+   - the saved network has really failed after the grace period: Android reports it can't join (wrong password, network gone), or there is still no connection after the 2 minutes, **and** there is no cached home screen to show.
+
+   A set-up frame that is offline shows its home screen from cache, with the existing small "no connection" indication. The Wi-Fi screens open only when the owner asks for them (Settings, Network & internet).
 4. **With the boot animation:** the walk-in starts as soon as the cached page has drawn (usually a second or two after Android finishes), not when Wi-Fi joins. Point `next=` at the home URL, and let the page come up from cache behind the white.
 
 **Test (on the MWE and an Onn):**

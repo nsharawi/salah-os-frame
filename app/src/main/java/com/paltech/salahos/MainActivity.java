@@ -187,7 +187,7 @@ public class MainActivity extends Activity {
     /** Up to this long after power-on a start counts as straight after the boot animation. */
     private static final long COLD_MS = 4 * 60 * 1000;
     /** The walk-in, from walk() to it having faded off the screen underneath (boot-intro.html, overlay=1). */
-    private static final long INTRO_MS = 3600;
+    private static final long INTRO_MS = 6600;
     private android.webkit.WebView intro;
     private boolean introLoaded;
     private boolean walking;
@@ -519,7 +519,7 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 if (intro == null || web == null || isFinishing()) return;
                 long now = SystemClock.elapsedRealtime();
-                if (now - from > 12000 || (introLoaded && textSince > 0 && now - textSince > 900)) { walkIn(); return; }
+                if (now - from > 12000 || (introLoaded && textSince > 0 && now - textSince > 1500)) { walkIn(); return; }
                 try {
                     engine.eval(SETTLED_JS, new android.webkit.ValueCallback<String>() {
                         @Override public void onReceiveValue(String v) {
@@ -542,7 +542,7 @@ public class MainActivity extends Activity {
         intro.setAlpha(1f);
         web.setAlpha(1f);
         root.setBackgroundColor(PAGE_BG);
-        intro.evaluateJavascript("requestAnimationFrame(function(){requestAnimationFrame(walk)})", null);
+        intro.evaluateJavascript("walkWhenSmooth()", null);
         ui.postDelayed(new Runnable() {
             @Override public void run() {
                 if (intro == null) return;

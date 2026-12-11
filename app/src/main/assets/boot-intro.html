@@ -150,6 +150,16 @@
   shimmer(0, false);
   if (!params.get('still')) { const t0 = performance.now(); (function loop(now) { shimmer(now - t0, false); requestAnimationFrame(loop); })(t0); }
 
+  // The walk-in starts only once the screen is running smoothly: the page underneath shares this page's renderer
+  // and is busy for a second or so after it loads, and anything started then is lost in the stall (1.0.185:
+  // the word's fade went by unseen). Wait for 4 frames in a row under 50 ms apart; 3 s at most.
+  window.walkWhenSmooth = function () {
+    const start = performance.now(); let last = start, ok = 0;
+    (function tick(now) {
+      ok = (now - last < 50) ? ok + 1 : 0; last = now;
+      if (ok >= 4 || now - start > 3000) walk(); else requestAnimationFrame(tick);
+    })(start);
+  };
   window.walk = function () {
     play();
     if (overlay) document.documentElement.classList.add('clear');

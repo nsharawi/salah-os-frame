@@ -260,7 +260,7 @@ public class MainActivity extends Activity {
             @Override public void finished(String url) { pageFinished(url); }
             @Override public void failed() {
                 /* Joined but not yet through to the internet right after a start: keep the mark up and keep waiting. */
-                if (host.netDone() && SystemClock.elapsedRealtime() < bootWaitUntil) { if (!netWaiting) waitForNetwork(bootWaitUntil); return; }
+                if (SystemClock.elapsedRealtime() < bootWaitUntil) { if (!netWaiting) waitForNetwork(bootWaitUntil); return; }
                 goOffline();
             }
             @Override public void gone() { ui.post(new Runnable() { @Override public void run() { recreate(); } }); }
@@ -290,9 +290,10 @@ public class MainActivity extends Activity {
            wizard is a file in this app, so when there is no network it goes up at once and the
            site is tried again in the background; the frame is on its first screen while it would
            otherwise still have been staring at black. */
-        if (host.netDone()) bootWaitUntil = SystemClock.elapsedRealtime() + BOOT_NET_WAIT_MS;
+        boolean known = host.netDone() || hasNetwork();
+        if (known) bootWaitUntil = SystemClock.elapsedRealtime() + BOOT_NET_WAIT_MS;
         if (SLOW_WIFI ? usable() : hasNetwork()) engine.load(homeUrl());
-        else if (host.netDone()) {
+        else if (known) {
             /* A frame that has been on Wi-Fi starts faster than its Wi-Fi does: the app is up a
                few seconds before the radio has rejoined. Going straight to the no-network screens
                then put a list of networks in front of someone whose frame was about to connect by
@@ -321,6 +322,11 @@ public class MainActivity extends Activity {
     private void pageFinished(String url) {
         if (url != null && url.startsWith("https://") && !loadFailed) {
             offline = false;
+            /* The site came up, so this frame has a working network: from now on a start without
+               one is "the Wi-Fi is still rejoining", not "never set up". Joining through the frame's
+               own list could finish after the join call had already given up, and the flag was never
+               set: the MWE then showed the offline screens on every restart (11 Dec 2026). */
+            if (url.startsWith(HOME_URL) && !host.netDone()) host.markNetDone();
             /* the new address loaded with the settings handed over: open it directly from now on */
             if (url.startsWith(HOME_URL) && !moved()) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(MOVED, true).apply();
             /* The frame is on the network. The phone is still watching the setup page over

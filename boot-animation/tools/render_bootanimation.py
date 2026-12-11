@@ -29,7 +29,7 @@ async def main():
     tmp = pathlib.Path(tempfile.mkdtemp())
     (tmp / 'part0').mkdir(); (tmp / 'part1').mkdir()
     async with async_playwright() as p:
-        b = await p.chromium.launch()
+        b = await p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or None)
         pg = await b.new_page(viewport={'width': W, 'height': H})
         await pg.goto(PAGE)
         await pg.wait_for_function("document.querySelector('#stage').classList.contains('go')")

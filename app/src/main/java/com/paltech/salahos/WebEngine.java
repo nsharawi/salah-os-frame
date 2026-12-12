@@ -51,7 +51,12 @@ final class WebEngine extends Engine {
             }
             /* The first paint, which is when there is something worth showing. */
             @Override public void onPageCommitVisible(WebView view, String url) { ev.visible(url); }
-            @Override public void onPageFinished(WebView view, String url) { ev.finished(url); }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (MainActivity.isOurs(url)) {
+                    try { view.evaluateJavascript(autoplayJs(view.getContext()), null); } catch (Throwable ignored) { }
+                }
+                ev.finished(url);
+            }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) ev.failed();
             }
@@ -95,5 +100,18 @@ final class WebEngine extends Engine {
         c.scale(tw / (float) w, th / (float) h);
         web.draw(c);
         s.done(b);
+    }
+
+    private static String autoplayJs;
+    /** assets/autoplay.js: plays an adhan through Web Audio when this WebView refuses play() without a tap. */
+    static String autoplayJs(android.content.Context c) {
+        if (autoplayJs != null) return autoplayJs;
+        try (java.io.InputStream in = c.getAssets().open("autoplay.js")) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192]; int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            autoplayJs = o.toString("UTF-8");
+        } catch (Exception e) { autoplayJs = ""; }
+        return autoplayJs;
     }
 }

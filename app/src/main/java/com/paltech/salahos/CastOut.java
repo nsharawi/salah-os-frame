@@ -200,7 +200,7 @@ class CastOut {
         try { c.media("SET_PLAYBACK_RATE", new JSONObject().put("playbackRate", Math.max(.5, Math.min(2, r)))); } catch (Exception ignored) { } } }); }
 
     /** Ends whatever plays and closes the receiver app now. */
-    void stop() { Conn c = conn; conn = null; if (c != null) c.close(true); }
+    void stop() { ++tok; Conn c = conn; conn = null; if (c != null) c.close(true); }   /* the page gave up on it (it plays on the frame now): nothing queued or retried may start it on the speaker after this */
 
     /** {"tok":n,"st":"connecting|buffering|playing|paused|ended|error|idle","pos":s,"at":ms,"rate":r,"dur":s} */
     String state() {
@@ -365,7 +365,7 @@ class CastOut {
         }
 
         void load(int t, String u, String title, int vol, double start, String next) {
-            if (t != tok) return;   /* a newer sound already asked */
+            if (t != tok || t != CastOut.this.tok) return;   /* a newer sound already asked, or the page stopped it */
             wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false;
             if (!up()) { if (t == tok && !retry()) st = "error"; return; }
             try {

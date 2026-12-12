@@ -103,7 +103,13 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
             @Override public void run() {
                 try {
-                    if (restartView != null) restartView.animate().alpha(0f).setDuration(250).start();
+                    /* Fade only the words and spinner: the black stays, so if the screen wakes again the
+                       page and its menu behind are never shown. */
+                    if (restartView instanceof android.view.ViewGroup) {
+                        android.view.ViewGroup g = (android.view.ViewGroup) restartView;
+                        for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).animate().alpha(0f).setDuration(250).start();
+                    }
+                    if (web != null) web.setVisibility(View.INVISIBLE);
                     WindowManager.LayoutParams lp = getWindow().getAttributes();
                     lp.screenBrightness = 0f;
                     getWindow().setAttributes(lp);

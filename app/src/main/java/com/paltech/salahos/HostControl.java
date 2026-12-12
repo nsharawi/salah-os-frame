@@ -138,6 +138,25 @@ public class HostControl {
                 act.getWindow().setAttributes(lp);
             }
         });
+        /* Android's own brightness follows the frame's too, so a boot does not light the screen at the system's level
+           and then dim it to the frame's when the app opens (the Onn dimmed twice, 11 Dec). */
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (android.os.Build.VERSION.SDK_INT < 28 || !FrameWifi.isOwner(act)) return;
+                    android.content.ContentResolver cr = act.getContentResolver();
+                    float f = Math.max(0.05f, Math.min(1f, pct / 100f));
+                    String want = String.valueOf(Math.round(1 + f * 254));
+                    String have = android.provider.Settings.System.getString(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS);
+                    String mode = android.provider.Settings.System.getString(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE);
+                    if (want.equals(have) && "0".equals(mode)) return;
+                    DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                    ComponentName me = new ComponentName(act, Admin.class);
+                    dpm.setSystemSetting(me, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, "0");
+                    dpm.setSystemSetting(me, android.provider.Settings.System.SCREEN_BRIGHTNESS, want);
+                } catch (Throwable t) { Log.w(TAG, "system brightness: " + t); }
+            }
+        }).start();
     }
 
     /* A new or reset device starts at full volume: the adhan is meant to be heard across the home.
@@ -235,7 +254,8 @@ public class HostControl {
                         try {
                             DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
                             last = "ok";
-                            dpm.reboot(new ComponentName(act, Admin.class));
+                            act.darkForRestart();
+                        dpm.reboot(new ComponentName(act, Admin.class));
                         } catch (Throwable t) { last = "error: " + t; act.hideRestarting(); }
                         return;
                     }
@@ -411,6 +431,7 @@ public class HostControl {
                 try {
                     if (FrameWifi.isOwner(act)) {
                         DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                        act.darkForRestart();
                         dpm.reboot(new ComponentName(act, Admin.class));
                         return;
                     }
@@ -652,21 +673,22 @@ public class HostControl {
         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         act.runOnUiThread(() -> {
             try {
-                android.view.View v = act.mainWeb();
+                Engine en = act.mainEngine();
+                android.view.View v = en == null ? null : en.view();
                 int w = v == null ? 0 : v.getWidth(), h = v == null ? 0 : v.getHeight();
-                if (w > 0 && h > 0) {
-                    int tw = 384, th = Math.round(384f * h / w);
-                    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(tw, th, android.graphics.Bitmap.Config.ARGB_8888);
-                    android.graphics.Canvas c = new android.graphics.Canvas(b);
-                    c.scale(tw / (float) w, th / (float) h);
-                    v.draw(c);
-                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                    b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, bo);
-                    b.recycle();
-                    out[0] = android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
-                }
-            } catch (Throwable t) { Log.w("SalahOS", "snapshot failed", t); }
-            done.countDown();
+                if (w <= 0 || h <= 0) { done.countDown(); return; }
+                en.capture(384, Math.round(384f * h / w), b -> {
+                    try {
+                        if (b != null) {
+                            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, bo);
+                            b.recycle();
+                            out[0] = android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
+                        }
+                    } catch (Throwable t) { Log.w("SalahOS", "snapshot failed", t); }
+                    done.countDown();
+                });
+            } catch (Throwable t) { Log.w("SalahOS", "snapshot failed", t); done.countDown(); }
         });
         try { done.await(3, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { }
         return out[0];
@@ -894,6 +916,22 @@ public class HostControl {
         return o.toString();
     }
 
+    // ---- setup over Bluetooth (BleSetup) ------------------------------------------------------
+
+    /** Starts advertising "Salah OS Setup" for a phone to hand over the Wi-Fi. For a frame that cannot raise a hotspot (the MWE). */
+    @JavascriptInterface
+    public void bleBegin() {
+        if (!local || netDone()) return;
+        BleSetup.start(act, this, ssid -> act.onBleJoined(ssid));
+    }
+
+    /** {on, phone, code, state, joining}: whether it is advertising, whether a phone has connected, the 6 digits to show. */
+    @JavascriptInterface
+    public String bleInfo() { return local ? BleSetup.state() : "{}"; }
+
+    @JavascriptInterface
+    public void bleEnd() { if (local) BleSetup.stop(); }
+
     /** Takes the hotspot and the setup server down. Safe to call when neither is up. */
     @JavascriptInterface
     public void netEnd() {
@@ -1099,8 +1137,10 @@ public class HostControl {
         try {
             DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
             if (dpm == null || !dpm.isDeviceOwnerApp(act.getPackageName())) return false;
+            /* Close it again later only if it was off: debugging a technician or the bench turned on stays on. */
+            boolean wasOn = android.provider.Settings.Global.getInt(act.getContentResolver(), android.provider.Settings.Global.ADB_ENABLED, 0) == 1;
             dpm.setGlobalSetting(new ComponentName(act, Admin.class), android.provider.Settings.Global.ADB_ENABLED, "1");
-            prefs.edit().putBoolean("setup_channel", true).commit();
+            if (!wasOn) prefs.edit().putBoolean("setup_channel", true).commit();
             Log.i(TAG, "control channel opened for first setup");
             /* Up to about a minute: right after a reset the frame's own start-up script may still be adding the app's
                key to the ones the channel trusts. */

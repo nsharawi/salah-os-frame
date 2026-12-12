@@ -247,23 +247,38 @@ final class QuranStore {
     /* ---- serving kept files to the page ---- */
 
     /** A kept file for /qa/&lt;reciter&gt;/&lt;SSS&gt;.mp3|json on our address, with byte ranges; else null (network). */
+    /** A kept recitation, ready to send: for the WebView (intercept) and for GeckoView's loopback (BridgeServer). */
+    static final class Served {
+        int status; String mime, charset; Map<String, String> headers; InputStream body;
+    }
+
     WebResourceResponse intercept(WebResourceRequest req) {
+        if (!"GET".equalsIgnoreCase(req.getMethod())) return null;
+        String range = null;
+        Map<String, String> rh = req.getRequestHeaders();
+        if (rh != null) for (Map.Entry<String, String> e : rh.entrySet()) if ("range".equalsIgnoreCase(e.getKey())) range = e.getValue();
+        Served s = serve(req.getUrl().getPath(), range);
+        if (s == null) return null;
+        String reason = s.status == 206 ? "Partial Content" : s.status == 416 ? "Range Not Satisfiable" : "OK";
+        return new WebResourceResponse(s.mime, s.charset, s.status, reason, s.headers, s.body);
+    }
+
+    /** The kept file for a /qa/ path, with byte ranges; null when it isn't kept (the network serves it). */
+    Served serve(String path, String range) {
         try {
-            if (!"GET".equalsIgnoreCase(req.getMethod())) return null;
-            Matcher m = PATH.matcher(req.getUrl().getPath() == null ? "" : req.getUrl().getPath());
+            Matcher m = PATH.matcher(path == null ? "" : path);
             if (!m.matches()) return null;
             boolean mp3 = "mp3".equals(m.group(3));
             File f = find(m.group(1), Integer.parseInt(m.group(2)), m.group(3));
             if (f == null) return null;
             long len = f.length();
+            Served s = new Served();
             Map<String, String> h = new HashMap<>();
             h.put("Accept-Ranges", "bytes");
             h.put("Access-Control-Allow-Origin", "*");
             h.put("Cache-Control", "no-store");
-            String mime = mp3 ? "audio/mpeg" : "application/json";
-            String range = null;
-            Map<String, String> rh = req.getRequestHeaders();
-            if (rh != null) for (Map.Entry<String, String> e : rh.entrySet()) if ("range".equalsIgnoreCase(e.getKey())) range = e.getValue();
+            s.headers = h;
+            s.mime = mp3 ? "audio/mpeg" : "application/json";
             long start = 0, end = len - 1;
             Matcher r = range == null ? null : Pattern.compile("bytes=(\\d*)-(\\d*)").matcher(range.trim());
             if (r != null && r.matches()) {
@@ -271,15 +286,18 @@ final class QuranStore {
                 else if (!r.group(2).isEmpty()) { start = Math.max(0, len - Long.parseLong(r.group(2))); }
                 if (start >= len || start > end) {
                     h.put("Content-Range", "bytes */" + len);
-                    return new WebResourceResponse(mime, null, 416, "Range Not Satisfiable", h, new java.io.ByteArrayInputStream(new byte[0]));
+                    s.status = 416; s.body = new java.io.ByteArrayInputStream(new byte[0]);
+                    return s;
                 }
                 h.put("Content-Range", "bytes " + start + "-" + end + "/" + len);
                 h.put("Content-Length", String.valueOf(end - start + 1));
-                return new WebResourceResponse(mime, null, 206, "Partial Content", h, slice(f, start, end - start + 1));
+                s.status = 206; s.body = slice(f, start, end - start + 1);
+                return s;
             }
             h.put("Content-Length", String.valueOf(len));
-            return new WebResourceResponse(mime, mp3 ? null : "utf-8", 200, "OK", h, new FileInputStream(f));
-        } catch (Throwable t) { Log.w(TAG, "intercept", t); return null; }
+            s.status = 200; s.charset = mp3 ? null : "utf-8"; s.body = new FileInputStream(f);
+            return s;
+        } catch (Throwable t) { Log.w(TAG, "serve", t); return null; }
     }
 
     /** count bytes of f from start. */

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salah OS boot</title>
+<style>
+  @font-face { font-family: 'Cairo'; font-weight: 400; font-display: block;
+               src: url('fonts/Cairo.ttf') format('truetype'), local('Cairo'); }
+  :root { --t: 1; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; cursor: none; }
+  body { font-family: 'Cairo', system-ui, sans-serif; }
+  .layer { position: absolute; inset: 0; }
+  .logo-wrap { display: flex; align-items: center; justify-content: center; }
+  .logo { height: 57.07vh; width: auto; position: relative; top: -4.06vh; overflow: visible; transform-origin: 50% 55%; will-change: transform; }
+  .word { font-family: 'Cairo', system-ui, sans-serif; font-weight: 400; font-size: 7.37px; fill: url(#shine); }
+  .white { background: #fff; opacity: 0; pointer-events: none; }
+  .app { opacity: 0; }
+  /* In the app (overlay=1): a doorway into light. The black is a wall with the arch cut out of it (.frame),
+     growing with the arch. As you walk in, the arch's colours brighten to white, the white fills the screen as you
+     pass through, and then the white fades off whatever screen comes next (Dean, 11 Dec: "walking into heaven:
+     a bright light you hit, and then it shows you where you land"). Shorter than the preview: the frame has booted. */
+  .overlay .app { display: none; }
+  html.clear, html.clear body { background: transparent; }
+  .frame { display: none; }
+  .overlay .frame { display: inline; }
+  .overlay.go .word { animation: fadeOut calc(var(--t) * .8s) ease-in-out both; }
+  .overlay.go .fx { animation: fadeOut calc(var(--t) * .6s) calc(var(--t) * 1s) both; }
+  /* The arch grows by transform: scale() (smooth, on the GPU), but is redrawn at its real size twice on the way
+     (x2.3 and x5.9), so it is never stretched more than about 3x. Scaled all the way, the Onn's WebView 106
+     stretched the small picture up to 18x and it looked pixelated; resized every frame it was sharp but laggy
+     (Dean, 11 Dec). The 55% point stays where it was. */
+  #stage.overlay .logo { flex: none; }
+  #stage.overlay.go .logo { animation: none; }   /* grown by grow() below */
+  .overlay.go .fade-white { animation: fadeIn calc(var(--t) * .9s) calc(var(--t) * 1.6s) ease-in both, fadeOut calc(var(--t) * .5s) calc(var(--t) * 2.5s) ease-in-out forwards; }
+  /* half a second before the doorway fills the screen, its light dissolves and the next screen is seen through it */
+  .overlay.go .fill { animation: fadeOut calc(var(--t) * .5s) calc(var(--t) * 2.5s) ease-in-out forwards; }
+  .overlay.go .logo-wrap { animation: hideAt 0s calc(var(--t) * 3s) forwards; }
+  .overlay .white { display: none; }
+  @keyframes hideAt { to { visibility: hidden; } }
+  @keyframes lightOut { 0% { opacity: 1; } 26% { opacity: 1; } 100% { opacity: 0; } }
+
+  .go .logo { animation: logoIn calc(var(--t) * .7s) ease-out both,
+                         walkIn calc(var(--t) * 2s) calc(var(--t) * 2.3s) linear both; }
+  .from-boot.go .logo { animation: walkIn calc(var(--t) * 2s) calc(var(--t) * 2.3s) linear both; }
+  .go .word { animation: fadeOut calc(var(--t) * 1s) calc(var(--t) * 1s) cubic-bezier(.4,0,.2,1) both; }
+  .go .fx { animation: fadeOut calc(var(--t) * .7s) calc(var(--t) * 2.3s) both; }
+  .go .fade-white { animation: fadeIn calc(var(--t) * 1s) calc(var(--t) * 3.3s) ease-in-out both; }
+  .go .white { animation: whiteHold calc(var(--t) * 1.6s) calc(var(--t) * 4s) both; }
+  .go .app { animation: appIn calc(var(--t) * 1s) calc(var(--t) * 4.6s) cubic-bezier(.2,.7,.2,1) both; }
+
+  @keyframes logoIn { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
+  @keyframes walkIn { 0% { transform: scale(1.000); } 10% { transform: scale(1.104); } 20% { transform: scale(1.233); } 30% { transform: scale(1.395); } 40% { transform: scale(1.607); } 50% { transform: scale(1.895); } 60% { transform: scale(2.308); } 65% { transform: scale(2.590); } 70% { transform: scale(2.951); } 75% { transform: scale(3.429); } 80% { transform: scale(4.091); } 84% { transform: scale(4.839); } 88% { transform: scale(5.921); } 91% { transform: scale(7.115); } 94% { transform: scale(8.911); } 96% { transform: scale(10.714); } 98% { transform: scale(13.433); } 100% { transform: scale(18.000); } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fadeOut { to { opacity: 0; } }
+  @keyframes whiteHold { 0% { opacity: 0; } 20% { opacity: 1; } 45% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes appIn { from { opacity: 0; transform: scale(1.05); } to { opacity: 1; transform: none; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .go .logo { animation: logoIn .6s ease-out both, fadeOut .5s 1.4s both; }
+  }
+
+  /* Preview-only placeholder home screen (not used when ?next= is set) */
+  .app { display: grid; grid-template-rows: auto 1fr auto; padding: 4vh 5vw; color: #ececf0; background: #000; }
+  .app .top { display: flex; justify-content: space-between; font-size: 2.4vh; color: #9a9aa3; }
+  .app .center { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .app .clock { font-size: 18vh; font-weight: 300; line-height: 1; }
+  .app .next { margin-top: 2vh; font-size: 3.2vh; padding: 1vh 3vh; border-radius: 999px; color: #fff;
+               background: linear-gradient(120deg, #1f7a4a, #ff5a1f 65%, #e0115f); }
+  .app .row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2vw; text-align: center; }
+  .app .row div { background: #1b1b20; border-radius: 2vh; padding: 2vh 0; font-size: 2.6vh; }
+  .app .row b { display: block; font-size: 3.6vh; font-weight: 600; }
+  .app .row .on { background: #3a1f17; }
+</style>
+</head>
+<body>
+<div id="stage" class="layer">
+  <div class="layer app" id="app" aria-hidden="true">
+    <div class="top"><span>Salah OS</span><span id="date"></span></div>
+    <div class="center"><div class="clock" id="clock">1:12</div><div class="next">Asr in 1h 19m</div></div>
+    <div class="row">
+      <div>Fajr<b>5:52</b></div><div>Dhuhr<b>12:04</b></div><div class="on">Asr<b>2:31</b></div><div>Maghrib<b>4:56</b></div><div>Isha<b>6:17</b></div>
+    </div>
+  </div>
+
+  <div class="layer logo-wrap">
+    <svg class="logo" viewBox="20 10 41 55" role="img" aria-label="Salah OS">
+      <defs>
+        <clipPath id="arch"><path d="M53.76,53.67v-16.8c0-8.4-6.19-14.59-13.26-19.9-7.07,5.31-13.26,11.5-13.26,19.9v16.8h26.53Z"/></clipPath>
+      <linearGradient id="base" x1="40.48" y1="53.67" x2="40.48" y2="47.25" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+        </linearGradient>
+        <!-- The word while the frame starts, like Android's own boot word: grey, with a soft band of light running
+             through it, so the frame never looks frozen (Dean, 11 Dec). Coordinates are the text's own (centred on 0). -->
+        <linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="-40" y1="0" x2="-29" y2="0">
+          <stop id="sh0" offset="0" stop-color="#737373"/><stop offset=".5" stop-color="#fff"/><stop id="sh1" offset="1" stop-color="#737373"/>
+        </linearGradient>
+      </defs>
+      <path class="frame" fill="#000" fill-rule="evenodd" d="M-3000,-3000H3000V3000H-3000Z M53.76,53.67v-16.8c0-8.4-6.19-14.59-13.26-19.9-7.07,5.31-13.26,11.5-13.26,19.9v16.8h26.53Z"/>
+      <g class="fill" clip-path="url(#arch)"><image width="77" height="98" transform="translate(22.08 11.88) scale(.48)" xlink:href="data:image/png;base64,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"/></g>
+      <path class="fx" d="M40.5,16.97c-7.07,5.31-13.26,11.5-13.26,19.9v16.8c12.7-6.78,13.9-18.98,13.26-36.7Z" fill="#fff" opacity=".2" style="mix-blend-mode:screen"/>
+      <polygon class="fx" points="27.54 53.67 35.94 47.25 44.35 47.25 53.42 53.67 27.54 53.67" fill="url(#base)" opacity=".2"/>
+      <path class="fade-white" d="M53.76,53.67v-16.8c0-8.4-6.19-14.59-13.26-19.9-7.07,5.31-13.26,11.5-13.26,19.9v16.8h26.53Z" fill="#fff" opacity="0"/>
+      <text class="word" text-anchor="middle" transform="translate(40.5 65.70)">Salah OS</text>
+    </svg>
+  </div>
+
+  <div class="layer white"></div>
+</div>
+
+<script>
+  // Usage:
+  //   salah-os-boot.html                 -> preview: plays, shows a placeholder home screen, replays every few seconds
+  //   salah-os-boot.html?next=<url>      -> frame: plays once, then opens <url> (e.g. https://salah-os.web.app)
+  //   add &from=boot when launched right after the Android boot animation (logo is already on screen)
+  //   add &slow=1 to play at one-third speed
+  const params = new URLSearchParams(location.search);
+  const next = params.get('next');
+  const stage = document.getElementById('stage');
+  if (params.get('slow')) stage.style.setProperty('--t', '3');
+  if (params.get('from') === 'boot') stage.classList.add('from-boot');
+  // In the app: hold=1 keeps the still logo (the boot animation's last frame) until the app calls walk();
+  // overlay=1 means the app's page is already loaded underneath, so the page clears at full white
+  // and the home screen comes up out of the white.
+  const hold = params.get('hold') === '1', overlay = params.get('overlay') === '1';
+  if (overlay) stage.classList.add('overlay');
+  const t = parseFloat(getComputedStyle(stage).getPropertyValue('--t')) || 1;
+
+  document.getElementById('date').textContent =
+    new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const c = new Date();
+  document.getElementById('clock').textContent =
+    c.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/, '');
+
+  function play() {
+    stage.classList.remove('go');
+    void stage.offsetWidth;
+    stage.classList.add('go');
+    if (overlay) grow();
+  }
+
+  /* The walk-in arch, in the app (overlay=1). It follows the same curve as @keyframes walkIn, driven here so that a
+     resize and its matching scale land in the same frame: it grows by transform (cheap), and is laid out again at its
+     real size twice on the way (x2.3, x5.9), so it is never a picture stretched more than about 3x. Scaled all the
+     way, the Onn's WebView 106 stretched it up to 18x and it looked pixelated; resized every frame it lagged; as two
+     CSS animations the two halves drifted a frame apart and flickered (Dean, 11 Dec). */
+  const CURVE = [[0,1],[10,1.104],[20,1.233],[30,1.395],[40,1.607],[50,1.895],[60,2.308],[65,2.590],[70,2.951],
+    [75,3.429],[80,4.091],[84,4.839],[88,5.921],[91,7.115],[94,8.911],[96,10.714],[98,13.433],[100,18]];
+  const STEPS = [[60,2.308],[88,5.921]];
+  const scaleAt = pc => { for (let i = 1; i < CURVE.length; i++) if (pc <= CURVE[i][0]) {
+      const [a, sa] = CURVE[i - 1], [b, sb] = CURVE[i]; return sa + (sb - sa) * (pc - a) / (b - a); } return 18; };
+  let growBase = 0;
+  window.walkAt = function (ms) {   /* the arch at ms after walk() began */
+    const logo = stage.querySelector('.logo');
+    const pc = Math.max(0, Math.min(100, (ms - 1000 * t) / (20 * t)));
+    let B = 1; STEPS.forEach(([p, b]) => { if (pc >= p) B = b; });
+    if (B !== growBase) { growBase = B;
+      logo.style.height = (57.07 * B).toFixed(3) + 'vh'; logo.style.top = (-4.06 - 2.8535 * (B - 1)).toFixed(3) + 'vh'; }
+    logo.style.transform = 'scale(' + (scaleAt(pc) / B).toFixed(5) + ')';
+    return pc;
+  };
+  function grow() {
+    growBase = 0; const t0 = performance.now();
+    const step = () => { if (!stage.classList.contains('go')) return;
+      if (walkAt(performance.now() - t0) < 100) requestAnimationFrame(step); };
+    walkAt(0); requestAnimationFrame(step);
+  }
+
+  // The shine: the word dims from white to grey (0.5 s, only straight after the power-on logo), then a band of
+  // light crosses it in 1.5 s, rests 0.5 s, and again. shimmer(ms, dim) draws the state at ms.
+  const SHINE = document.getElementById('shine'), SH0 = document.getElementById('sh0'), SH1 = document.getElementById('sh1');
+  const lerp = (a, b, k) => Math.round(a + (b - a) * k);
+  window.shimmer = function (ms, dim) {
+    let g = 0x73, pos = -40;
+    if (dim && ms < 500) { const k = ms / 500; g = lerp(255, 0x73, k * k * (3 - 2 * k)); }
+    else {
+      const ph = (ms - (dim ? 500 : 0)) % 2000;
+      if (ph < 1500) { const k = ph / 1500; pos = -20 + 40 * (k * k * (3 - 2 * k)); }
+    }
+    const c = 'rgb(' + g + ',' + g + ',' + g + ')';
+    SH0.setAttribute('stop-color', c); SH1.setAttribute('stop-color', c);
+    SHINE.setAttribute('x1', pos - 5.5); SHINE.setAttribute('x2', pos + 5.5);
+  };
+  shimmer(0, false);
+  if (!params.get('still')) { const t0 = performance.now(); (function loop(now) { shimmer(now - t0, false); requestAnimationFrame(loop); })(t0); }
+
+  // The walk-in starts only once the screen is running smoothly: the page underneath shares this page's renderer
+  // and is busy for a second or so after it loads, and anything started then is lost in the stall (1.0.185:
+  // the word's fade went by unseen). Wait for 4 frames in a row under 50 ms apart; 3 s at most.
+  window.walkWhenSmooth = function () {
+    const start = performance.now(); let last = start, ok = 0;
+    (function tick(now) {
+      ok = (now - last < 50) ? ok + 1 : 0; last = now;
+      if (ok >= 4 || now - start > 3000) walk(); else requestAnimationFrame(tick);
+    })(start);
+  };
+  window.walk = function () {
+    play();
+    if (overlay) document.documentElement.classList.add('clear');
+  };
+
+  function start() {
+    if (hold) return;
+    play();
+    if (next) {
+      document.getElementById('app').style.display = 'none';
+      const go = () => location.replace(next);
+      // Hand off while the screen is fully white; if offline, wait on white until the network returns.
+      setTimeout(() => navigator.onLine ? go() : addEventListener('online', go, { once: true }), 4400 * t);
+    } else {
+      setInterval(play, 9000 * t);
+      addEventListener('click', play);
+    }
+  }
+
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(start);
+</script>
+</body>
+</html>

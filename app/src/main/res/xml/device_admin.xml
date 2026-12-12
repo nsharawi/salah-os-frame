@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Asks for no admin policies of its own: what the frame needs comes from being the device
-     owner, not from the older per-policy grants this file was designed for. -->
+<!-- Being the device owner covers what the frame needs. force-lock is the one grant asked for: before a
+     restart the app switches the screen off, so Android's own "Shutting down" box is never seen. -->
 <device-admin xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-policies />
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
 </device-admin>

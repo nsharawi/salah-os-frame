@@ -19,15 +19,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.webkit.RenderProcessGoneDetail;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.CookieManager;
-import android.webkit.WebStorage;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 /** Full-screen shell that shows https://app.salahos.com on the prayer frame. */
@@ -39,7 +30,8 @@ public class MainActivity extends Activity {
     private static final String OLD_URL = "https://salah-os.web.app/";
     private static final String PREFS = "frame", MOVED = "moved_to_app_salahos_com";
     private boolean moved() { return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(MOVED, false); }
-    private boolean ours(String u) { return u != null && (u.startsWith(HOME_URL) || u.startsWith(OLD_URL)); }
+    static boolean isOurs(String u) { return u != null && (u.startsWith(HOME_URL) || u.startsWith(OLD_URL)); }
+    private boolean ours(String u) { return isOurs(u); }
     private static final String OFFLINE_URL = "file:///android_asset/offline.html";
     /* The least the mark is held once the page is ready to be seen. The frame waits for the
        page's first paint rather than for the last of its resources, so this no longer has to
@@ -54,6 +46,15 @@ public class MainActivity extends Activity {
     private static final long RETRY_MS = 15000;
     /** How long a frame that has been on Wi-Fi is given to rejoin it at start before saying it cannot. */
     private static final long NET_WAIT_MS = 30000;
+    /* The MWE-004 (RK3326) rejoins its saved Wi-Fi well after the app is up: 30 s was not enough, and every power-up
+       showed the Wi-Fi screens before the frame connected by itself (Dean's bench, 11 Dec 2026). */
+    private static final boolean SLOW_WIFI = "MWE-004".equals(android.os.Build.MODEL)
+            || String.valueOf(android.os.Build.BOARD).toLowerCase(java.util.Locale.ROOT).contains("rk3326")
+            || String.valueOf(android.os.Build.HARDWARE).startsWith("rk30");
+    private static final long BOOT_NET_WAIT_MS = SLOW_WIFI ? 120000 : NET_WAIT_MS;
+    /** Until when a failed first load means "the Wi-Fi is still coming up", not "there is no network". */
+    private long bootWaitUntil = 0;
+    private boolean netWaiting = false;
 
     /** The site, told which language the frame was set to, so the wizard does not ask again. */
     private String homeUrl() {
@@ -76,13 +77,15 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameLayout root;
-    private WebView web;
-    /* the display's view, for HostControl.snapshot() */
-    WebView mainWeb() { return web; }
+    /* what draws the display (Engine: Android's WebView, or GeckoView in the MWE build) */
+    private Engine engine;
+    private View web;
+    /* the display's engine, for HostControl.snapshot() */
+    Engine mainEngine() { return engine; }
     private HostControl host;
     private Tech tech;
     static volatile boolean resumed;
-    private WebView techView;
+    private Engine techView;
     private View restartView;
 
     /*
@@ -93,6 +96,65 @@ public class MainActivity extends Activity {
     static final int RESTART = 0, POWER_OFF = 1, RESET = 2, UPDATE = 3;
     /* set when this start is the one right after an update: the frame shows "System updating…" and restarts, without the page */
     private boolean afterUpdate;
+    /** Just before a restart: the screen goes dark (the backlight to its lowest, the window black), so Android's own
+        "Shutting down" box, drawn over every app, is never seen. Only this window asks for it, so the brightness is
+        back to normal when the frame starts again. Blocks the caller for a moment so the change is on screen. */
+    void darkForRestart() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    /* Fade only the words and spinner: the black stays, so if the screen wakes again the
+                       page and its menu behind are never shown. */
+                    if (restartView instanceof android.view.ViewGroup) {
+                        android.view.ViewGroup g = (android.view.ViewGroup) restartView;
+                        for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).animate().alpha(0f).setDuration(250).start();
+                    }
+                    if (web != null) web.setVisibility(View.INVISIBLE);
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.screenBrightness = 0f;
+                    getWindow().setAttributes(lp);
+                    getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+                    if (root != null) root.setBackgroundColor(Color.BLACK);
+                } catch (Throwable ignored) { }
+            }
+        });
+        try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+        /* Then the screen off altogether: dimming alone still let the box show on the restart after an update
+           (Dean, 11 Dec). Android does not wake a screen that is off to show it. */
+        /* The box still showed lit on the update restart (12 Dec), so wait until the screen is really off
+           before restarting, and note what happened so it can be read after the boot. */
+        String diag;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            /* On the menu restart the screen came back on 0.26 s after the lock (12 Dec), so it only counts
+               as off once it has stayed off for 400 ms; each time it wakes, lock it again (up to 4 s). */
+            android.app.admin.DevicePolicyManager dpm =
+                (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            long t0 = android.os.SystemClock.uptimeMillis(), offSince = -1;
+            int locks = 0;
+            while (android.os.SystemClock.uptimeMillis() - t0 < 4000) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (pm.isInteractive()) {
+                    offSince = -1;
+                    dpm.lockNow();
+                    locks++;
+                    Thread.sleep(100);
+                    continue;
+                }
+                if (offSince < 0) offSince = now;
+                if (now - offSince >= 400) break;
+                Thread.sleep(25);
+            }
+            long took = android.os.SystemClock.uptimeMillis() - t0;
+            diag = (pm.isInteractive() ? "still on" : "off") + " after " + took + " ms, " + locks + " lock(s)";
+        } catch (Throwable t) { diag = "lockNow failed: " + t; }
+        android.util.Log.w("SalahOS", "screen off before restart: " + diag);
+        try {
+            getSharedPreferences("frame", MODE_PRIVATE).edit()
+                .putString("restart_diag", diag + " @" + System.currentTimeMillis()).commit();
+        } catch (Throwable ignored) { }
+    }
+
     void showRestarting(final int kind) {
         /* read now: a reset clears the saved language a moment later */
         final boolean ar = "ar".equals(getSharedPreferences("frame", MODE_PRIVATE).getString("ui_lang", ""));
@@ -135,13 +197,7 @@ public class MainActivity extends Activity {
     /** Clears what the page keeps in the browser (its settings, cookies), for a factory reset. */
     void clearWebData() {
         runOnUiThread(new Runnable() {
-            @Override public void run() {
-                try { android.webkit.WebStorage.getInstance().deleteAllData(); } catch (Throwable ignored) { }
-                try {
-                    android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
-                    cm.removeAllCookies(null); cm.flush();
-                } catch (Throwable ignored) { }
-            }
+            @Override public void run() { if (engine != null) engine.clearAllData(); }
         });
     }
 
@@ -155,7 +211,7 @@ public class MainActivity extends Activity {
             }
         });
     }
-    private WebView selfTestView;
+    private Engine selfTestView;
     private SelfTest selfTest;
     /* the last good time, once a minute (Clock): restored after a power cut */
     private final Runnable clockTick = new Runnable() {
@@ -168,6 +224,13 @@ public class MainActivity extends Activity {
             ui.postDelayed(this, 30L * 60 * 1000);
         }
     };
+    /** Up to this long after power-on a start counts as straight after the boot animation. */
+    private static final long COLD_MS = 4 * 60 * 1000;
+    /** The walk-in, from walk() to it having faded off the screen underneath (boot-intro.html, overlay=1). */
+    private static final long INTRO_MS = 6600;
+    private android.webkit.WebView intro;
+    private boolean introLoaded;
+    private boolean walking;
     private boolean shown;      /* the page has been faded up; it is not done twice */
     private Drawable mark;      /* the window's backing, the mark on black */
     private long startedAt;
@@ -191,7 +254,7 @@ public class MainActivity extends Activity {
                would reload the page under someone typing a Wi-Fi password into it. Look again
                later instead. */
             if (host.netBusy() || !hasNetwork()) { ui.postDelayed(this, RETRY_MS); return; }
-            loadFailed = false; web.loadUrl(homeUrl());
+            loadFailed = false; engine.load(homeUrl());
         }
     };
 
@@ -227,7 +290,12 @@ public class MainActivity extends Activity {
                             @Override public void run() {
                                 try {
                                     android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
-                                    dpm.reboot(new android.content.ComponentName(MainActivity.this, Admin.class));
+                                    /* dark first, so Android's "Shutting down" box is never seen */
+                                    new Thread(new Runnable() { @Override public void run() {
+                                        darkForRestart();
+                                        try { dpm.reboot(new android.content.ComponentName(MainActivity.this, Admin.class)); }
+                                        catch (Throwable t) { android.util.Log.w("SalahOS", "restart after update: " + t); }
+                                    } }).start();
                                 } catch (Throwable t) { android.util.Log.w("SalahOS", "restart after update: " + t); }
                             }
                         }, 8000);
@@ -245,39 +313,38 @@ public class MainActivity extends Activity {
            mark on the same black that the starting window, the wallpaper and the boot logo show,
            so the moment the app takes over nothing on screen changes. */
         mark = getDrawable(R.drawable.window_logo);
+        /* Straight after power-on the boot animation hands over to the walk-in page (boot-intro.html), which
+           opens on the animation's last frame and holds it until the first page is ready. Its own black is
+           the backing then, with no second mark that could show between the two. */
+        boolean cold = !afterUpdate && SystemClock.elapsedRealtime() < COLD_MS;
         if (mark != null) getWindow().setBackgroundDrawable(mark);
 
-        web = new WebView(this);
-        /* The page's own colour, not black: the page fades up over the lightening backing, and a
-           black sheet behind it while it does would show through as a dark edge. */
-        web.setBackgroundColor(PAGE_BG);
-        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setSupportZoom(false);
-        s.setBuiltInZoomControls(false);
-        WebView.setWebContentsDebuggingEnabled(true);
         host = new HostControl(this);
         host.firstVolume();
         host.applySaved();
         tech = new Tech(this);
         selfTest = new SelfTest(this);
-        web.addJavascriptInterface(host, "SalahFrame");
-        web.setWebViewClient(new Client());
-        /* A service worker's own requests never reach the Client above; Android hands them to this one. So a kept Quran
-           recitation (/qa/...) is answered from the frame even when the site's service worker asks for it. */
-        try {
-            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
-                @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
-                    String u = request.getUrl().toString();
-                    if (ours(u) && u.contains("/qa/") && host != null) { WebResourceResponse r = host.quran.intercept(request); if (r != null) return r; }
-                    return null;
-                }
-            });
-        } catch (Throwable ignored) { }
+        engine = Engine.main(this, host, new Engine.Events() {
+            @Override public void started(String url) {
+                host.trusted = ours(url);
+                host.local = url != null && url.startsWith("file:///android_asset/");
+            }
+            /* A page out of this app is real whatever the site did; loadFailed only tells us
+               the site's own address came back as a failure. */
+            @Override public void visible(String url) { if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) showPage(); }
+            @Override public void finished(String url) { pageFinished(url); }
+            @Override public void failed() {
+                /* Joined but not yet through to the internet right after a start: keep the mark up and keep waiting. */
+                if (SystemClock.elapsedRealtime() < bootWaitUntil) { if (!netWaiting) waitForNetwork(bootWaitUntil); return; }
+                goOffline();
+            }
+            @Override public void gone() { ui.post(new Runnable() { @Override public void run() { recreate(); } }); }
+        });
+        web = engine.view();
+        /* The page's own colour, not black: the page fades up over the lightening backing, and a
+           black sheet behind it while it does would show through as a dark edge. */
+        web.setBackgroundColor(PAGE_BG);
+        engine.expose(host, "SalahFrame");
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -288,6 +355,38 @@ public class MainActivity extends Activity {
            colour and the page fades up through it: the frame is never cut from one screen to
            another, it is only ever lit. */
         web.setAlpha(0f);
+        if (cold) {
+            try {
+                /* The window's backing is that same held frame, so nothing still loading (black) can show between
+                   the boot animation and the walk-in page; the page underneath stays hidden until the walk-in. */
+                root.setBackgroundColor(Color.TRANSPARENT);
+                intro = new android.webkit.WebView(this);
+                intro.getSettings().setJavaScriptEnabled(true);
+                intro.setBackgroundColor(Color.TRANSPARENT);
+                intro.setAlpha(0f);
+                intro.setWebViewClient(new android.webkit.WebViewClient() {
+                    @Override public void onPageFinished(final android.webkit.WebView v, String url) {
+                        introLoaded = true;
+                        /* shown as soon as it has drawn, so the word's light keeps moving while the frame waits */
+                        v.postDelayed(new Runnable() { @Override public void run() {
+                            v.setAlpha(1f);
+                            /* the page underneath goes up now, behind it, not at the walk-in: putting it up then
+                               stalled the screen for half a second and swallowed the word's fade (1.0.183) */
+                            if (web != null && root != null) {
+                                web.setAlpha(1f);
+                                root.setBackgroundColor(PAGE_BG);
+                            }
+                        } }, 200);
+                    }
+                });
+                intro.loadUrl("file:///android_asset/boot-intro.html?from=boot&hold=1&overlay=1");
+                /* Whatever else happens, the logo is never held for good: after 3 minutes the walk-in plays
+                   over whatever is underneath (the waiting for Wi-Fi gives up at 2). */
+                ui.postDelayed(new Runnable() { @Override public void run() { walkIn(); } }, 180000);
+                root.addView(intro, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            } catch (Throwable t) { intro = null; }
+        }
 
         setContentView(root);
         /* Right after an update the frame restarts in a few seconds: one "System updating…" screen
@@ -298,15 +397,17 @@ public class MainActivity extends Activity {
            wizard is a file in this app, so when there is no network it goes up at once and the
            site is tried again in the background; the frame is on its first screen while it would
            otherwise still have been staring at black. */
-        if (hasNetwork()) web.loadUrl(homeUrl());
-        else if (host.netDone()) {
+        boolean known = host.netDone() || hasNetwork();
+        if (known) bootWaitUntil = SystemClock.elapsedRealtime() + BOOT_NET_WAIT_MS;
+        if (SLOW_WIFI ? usable() : hasNetwork()) engine.load(homeUrl());
+        else if (known) {
             /* A frame that has been on Wi-Fi starts faster than its Wi-Fi does: the app is up a
                few seconds before the radio has rejoined. Going straight to the no-network screens
                then put a list of networks in front of someone whose frame was about to connect by
                itself, and looked exactly like a frame that had forgotten its Wi-Fi. So it waits,
                with the mark still on the screen, and only gives up after long enough that the
                network is really not coming. */
-            waitForNetwork(SystemClock.elapsedRealtime() + NET_WAIT_MS);
+            waitForNetwork(bootWaitUntil);
         } else {
             /* A setup that was begun and never got the frame onto a network starts again from the
                first screen, rather than picking up halfway through with a language somebody chose
@@ -325,76 +426,37 @@ public class MainActivity extends Activity {
         selfTestFrom(getIntent());
     }
 
-    private class Client extends WebViewClient {
-        /* A Quran recitation kept on the frame plays from storage (QuranStore), with byte ranges;
-           anything else, or a surah not kept yet, goes to the network as before. */
-        @Override
-        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            String u = request.getUrl().toString();
-            if (ours(u) && u.contains("/qa/")) { WebResourceResponse r = host.quran.intercept(request); if (r != null) return r; }
-            return super.shouldInterceptRequest(view, request);
-        }
-
-        @Override
-        public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-            host.trusted = ours(url);
-            host.local = url != null && url.startsWith("file:///android_asset/");
-        }
-
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            String u = request.getUrl().toString();
-            return !(ours(u) || u.startsWith("file:///android_asset/"));
-        }
-
-        /* The first paint, which is when there is something worth showing. onPageFinished waits
-           for the last of the page's resources and can be a second or more later; by then the
-           frame has been holding the mark over a page that was ready all along. */
-        @Override
-        public void onPageCommitVisible(WebView view, String url) {
-            /* A page out of this app is real whatever the site did; loadFailed only tells us
-               the site's own address came back as a failure. */
-            if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) showPage();
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            if (url != null && url.startsWith("https://") && !loadFailed) {
-                offline = false;
-                /* the new address loaded with the settings handed over: open it directly from now on */
-                if (url.startsWith(HOME_URL) && !moved()) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(MOVED, true).apply();
-                /* The frame is on the network. The phone is still watching the setup page over
-                   the hotspot, so it stays up a little longer to show that it worked. */
-                if (host.hotspotUp() && joinedAt == 0) {
-                    joinedAt = android.os.SystemClock.elapsedRealtime();
-                    ui.removeCallbacks(dropWatch);
-                    ui.postDelayed(dropWatch, 3000);
-                }
-                /* The site has the code now and has opened the session with it; a reload later
-                   on is a different occasion and gets a code of its own. */
-                if (handoff) { handoff = false; host.pairUsed(); }
+    private void pageFinished(String url) {
+        if (url != null && url.startsWith("https://") && !loadFailed) {
+            offline = false;
+            /* The site came up, so this frame has a working network: from now on a start without
+               one is "the Wi-Fi is still rejoining", not "never set up". Joining through the frame's
+               own list could finish after the join call had already given up, and the flag was never
+               set: the MWE then showed the offline screens on every restart (11 Dec 2026). */
+            if (url.startsWith(HOME_URL) && !host.netDone()) host.markNetDone();
+            /* the new address loaded with the settings handed over: open it directly from now on */
+            if (url.startsWith(HOME_URL) && !moved()) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(MOVED, true).apply();
+            /* The frame is on the network. The phone is still watching the setup page over
+               the hotspot, so it stays up a little longer to show that it worked. */
+            if (host.hotspotUp() && joinedAt == 0) {
+                joinedAt = android.os.SystemClock.elapsedRealtime();
+                ui.removeCallbacks(dropWatch);
+                ui.postDelayed(dropWatch, 3000);
             }
-            showPage();
+            /* The site has the code now and has opened the session with it; a reload later
+               on is a different occasion and gets a code of its own. */
+            if (handoff) { handoff = false; host.pairUsed(); }
         }
-
-        @Override
-        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) goOffline();
-        }
-
-        @Override
-        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            ui.post(new Runnable() { @Override public void run() { recreate(); } });
-            return true;
-        }
+        showPage();
     }
 
     private void waitForNetwork(final long until) {
+        netWaiting = true;
         ui.postDelayed(new Runnable() {
             @Override public void run() {
-                if (web == null || isFinishing()) return;
-                if (usable()) { loadFailed = false; web.loadUrl(homeUrl()); }
-                else if (SystemClock.elapsedRealtime() >= until) { if (hasNetwork()) { loadFailed = false; web.loadUrl(homeUrl()); } else goOffline(); }
+                if (web == null || isFinishing()) { netWaiting = false; return; }
+                if (usable()) { netWaiting = false; loadFailed = false; engine.load(homeUrl()); }
+                else if (SystemClock.elapsedRealtime() >= until) { netWaiting = false; if (hasNetwork()) { loadFailed = false; engine.load(homeUrl()); } else goOffline(); }
                 else ui.postDelayed(this, 500);
             }
         }, 500);
@@ -418,7 +480,7 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         if (web == null || isFinishing()) { homing = false; return; }
                         long waited = SystemClock.elapsedRealtime() - from;
-                        if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; web.loadUrl(homeUrl()); }
+                        if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; engine.load(homeUrl()); }
                         else if (waited > 15000) homing = false;
                         else ui.postDelayed(this, 400);
                     }
@@ -445,11 +507,7 @@ public class MainActivity extends Activity {
     void resetWeb() {
         runOnUiThread(new Runnable() {
             @Override public void run() {
-                try {
-                    WebStorage.getInstance().deleteAllData();
-                    CookieManager.getInstance().removeAllCookies(null);
-                    if (web != null) { web.clearCache(true); web.clearHistory(); }
-                } catch (Throwable ignored) { }
+                if (engine != null) engine.clearAllData();
                 recreate();
             }
         });
@@ -477,13 +535,66 @@ public class MainActivity extends Activity {
         loadFailed = true;
         ui.removeCallbacks(retry);
         ui.postDelayed(retry, RETRY_MS);
-        web.loadUrl(OFFLINE_URL);
+        engine.load(OFFLINE_URL);
     }
 
     private void showPage() {
         if (shown) return;
         shown = true;
         long wait = Math.max(0, MIN_SPLASH_MS - (System.currentTimeMillis() - startedAt));
+        if (intro != null) { settle(SystemClock.elapsedRealtime(), ""); return; }
+        startFade(wait);
+    }
+
+    /* The site draws in stages after it has loaded: black first, then the display, then the next prayer's card
+       as its times arrive (the MWE film, 11 Dec: a second of black and a wrong card). The walk-in waits until the
+       page's text is there and has held for a moment, then plays; 12 s at most. The check runs on its own timer:
+       WebView drops a script's answer when the page navigates under it (pd -> pd?lang), and a loop that waited
+       for that answer stopped for good and left the logo up (1.0.175, 11 Dec). */
+    private static final String SETTLED_JS = "(function(){var b=document.body;if(!b||document.readyState!=='complete')return '';"
+            + "var t=(b.innerText||'').replace(/\\s+/g,' ').trim();return t.length>8?'ok':'';})()";
+    private volatile long textSince = 0;
+    private void settle(final long from, final String unused) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (intro == null || web == null || isFinishing()) return;
+                long now = SystemClock.elapsedRealtime();
+                if (now - from > 12000 || (introLoaded && textSince > 0 && now - textSince > 1500)) { walkIn(); return; }
+                try {
+                    engine.eval(SETTLED_JS, new android.webkit.ValueCallback<String>() {
+                        @Override public void onReceiveValue(String v) {
+                            boolean ok = v != null && v.contains("ok");
+                            if (!ok) textSince = 0;
+                            else if (textSince == 0) textSince = SystemClock.elapsedRealtime();
+                        }
+                    });
+                } catch (Throwable ignored) { }
+                ui.postDelayed(this, 300);
+            }
+        });
+    }
+
+    private void walkIn() {
+        if (intro == null || walking) return;
+        walking = true;
+        /* The page is ready under the held logo: it goes up at once, unseen, and the walk-in plays over it,
+           walking through the doorway into white, which then fades off it. */
+        intro.setAlpha(1f);
+        web.setAlpha(1f);
+        root.setBackgroundColor(PAGE_BG);
+        intro.evaluateJavascript("walkWhenSmooth()", null);
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (intro == null) return;
+                root.removeView(intro);
+                intro.destroy();
+                intro = null;
+                getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
+            }
+        }, INTRO_MS);
+    }
+
+    private void startFade(long wait) {
         ui.postDelayed(new Runnable() {
             @Override public void run() {
                 /* The page comes up out of the black rather than the screen going pale first and
@@ -576,6 +687,20 @@ public class MainActivity extends Activity {
         @Override public void run() { host.netEnd(); }
     };
 
+    /** The phone sent the Wi-Fi over Bluetooth and the frame joined it: the site, at once. No hotspot to share or drop. */
+    void onBleJoined(String ssid) {
+        host.markNetDone();
+        handoff = true;
+        host.note("joined", "a network from the phone over Bluetooth");
+        ui.postDelayed(BleSetup::stop, 4000);   /* time for the phone to read "joined" and the pair code */
+        ui.post(new Runnable() {
+            @Override public void run() {
+                loadFailed = false;
+                if (engine != null) engine.load(homeUrl());
+            }
+        });
+    }
+
     /** The phone sent a network and the frame joined it: try the site again straight away. */
     void onHotspotJoined() {
         host.markNetDone();
@@ -588,7 +713,7 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override public void run() {
                 loadFailed = false;
-                if (web != null) web.loadUrl(homeUrl());
+                if (engine != null) engine.load(homeUrl());
             }
         });
         /* If the site still will not load, the hotspot has done its job either way and must not
@@ -603,33 +728,24 @@ public class MainActivity extends Activity {
     void showTech() {
         if (techView != null) return;
         try {
-            WebView v = new WebView(this);
-            v.setBackgroundColor(Color.BLACK);
-            v.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            WebSettings ts = v.getSettings();
-            ts.setJavaScriptEnabled(true);
-            ts.setSupportZoom(false);
-            v.addJavascriptInterface(tech, "Tech");
-            v.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
-            });
-            root.addView(v, new FrameLayout.LayoutParams(
+            Engine v = Engine.overlay(this);
+            v.expose(tech, "Tech");
+            root.addView(v.view(), new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             techView = v;
-            v.loadUrl(TECH_URL);
+            v.load(TECH_URL);
         } catch (Throwable ignored) { techView = null; }
     }
 
     void hideTech() {
         if (techView == null) return;
-        WebView v = techView;
+        Engine v = techView;
         techView = null;
-        try { root.removeView(v); v.destroy(); } catch (Throwable ignored) { }
+        try { root.removeView(v.view()); v.destroy(); } catch (Throwable ignored) { }
     }
 
     void restartApp() {
-        if (web != null) web.clearCache(true);
+        if (engine != null) engine.clearCache();
         recreate();
     }
 
@@ -653,7 +769,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        web.onResume();
+        engine.resume();
         NavAccess.hide();
         if (Tech.isOpen(this)) { Tech.touch(this); if (techView == null) showTech(); else techView.reload(); }
         else hideTech();
@@ -676,32 +792,23 @@ public class MainActivity extends Activity {
         hideSelfTest();
         try {
             selfTest.begin(nonce);
-            WebView v = new WebView(this);
-            v.setBackgroundColor(Color.BLACK);
-            v.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            WebSettings ts = v.getSettings();
-            ts.setJavaScriptEnabled(true);
-            ts.setSupportZoom(false);
-            v.addJavascriptInterface(selfTest, "SelfTest");
-            v.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
-            });
-            root.addView(v, new FrameLayout.LayoutParams(
+            Engine v = Engine.overlay(this);
+            v.expose(selfTest, "SelfTest");
+            root.addView(v.view(), new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             selfTestView = v;
-            v.loadUrl(SELFTEST_URL + "#" + mode);
+            v.load(SELFTEST_URL + "#" + mode);
         } catch (Throwable ignored) { selfTestView = null; }
     }
 
     void hideSelfTest() {
         if (selfTest != null) selfTest.stopSound();
         if (selfTestView == null) return;
-        WebView v = selfTestView;
+        Engine v = selfTestView;
         selfTestView = null;
-        try { root.removeView(v); v.destroy(); } catch (Throwable ignored) { }
+        try { root.removeView(v.view()); v.destroy(); } catch (Throwable ignored) { }
     }
-    @Override protected void onPause() { resumed = false; web.onPause(); super.onPause(); }
+    @Override protected void onPause() { resumed = false; engine.pause(); super.onPause(); }
 
     /** Android's answer to remote support's live screen (ScreenCap). */
     @Override
@@ -718,7 +825,7 @@ public class MainActivity extends Activity {
         if (host != null) host.netEnd();
         hideTech();
         ScreenCap.stop(this);
-        if (web != null) { root.removeView(web); web.destroy(); }
+        if (engine != null) { root.removeView(web); engine.destroy(); }
         super.onDestroy();
     }
 }

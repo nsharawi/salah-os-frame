@@ -156,6 +156,19 @@ final class FrameWifi {
             }
 
             id = w.addNetwork(c);
+            if (id == -1 && Build.VERSION.SDK_INT >= 30 && !isOwner(ctx)) {
+                /* Android 11 lets only a device owner add a network itself (the MWE-004 out of the box). What any app
+                   may do is show Android's own "Save this network?" sheet with it filled in: one tap on Save and it is
+                   the owner's network, joined at once. So that is what the frame shows, and it waits for the join. */
+                if (saveSheet(ctx, ssid, sec, pass)) {
+                    for (int i = 0; i < 120; i++) {
+                        SystemClock.sleep(500);
+                        if (ssid.equals(current(w))) { Log.i(TAG, "joined " + ssid + " (saved on the frame)"); return "Wifi is enabled\nWifi is connected to \"" + ssid + "\""; }
+                    }
+                    Log.i(TAG, "not saved or not joined: " + ssid);
+                    return "Wifi is enabled\nWifi is not connected";
+                }
+            }
             if (id == -1) { Log.w(TAG, "the network was refused"); return "error: network refused\nWifi is not connected"; }
             w.enableNetwork(id, true);
 
@@ -178,6 +191,24 @@ final class FrameWifi {
             try { if (id != -1) w.removeNetwork(id); } catch (Throwable ignored) { }
             return "error: " + t + "\nWifi is not connected";
         }
+    }
+
+    /** Android's own "Save this network?" sheet (Android 11+), for an app that may not add networks itself. */
+    private static boolean saveSheet(Context ctx, String ssid, String sec, String pass) {
+        try {
+            android.net.wifi.WifiNetworkSuggestion.Builder b = new android.net.wifi.WifiNetworkSuggestion.Builder().setSsid(ssid);
+            boolean keyed = pass != null && pass.length() > 0;
+            if ("wpa3".equals(sec) && keyed) b.setWpa3Passphrase(pass);
+            else if (keyed && !"wep".equals(sec)) b.setWpa2Passphrase(pass);
+            java.util.ArrayList<android.net.wifi.WifiNetworkSuggestion> list = new java.util.ArrayList<>();
+            list.add(b.build());
+            android.content.Intent in = new android.content.Intent(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS)
+                    .putParcelableArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST, list)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(in);
+            Log.i(TAG, "asked the frame to save " + ssid);
+            return true;
+        } catch (Throwable t) { Log.w(TAG, "no save sheet: " + t); return false; }
     }
 
     static String forget(Context ctx, String ssid) {

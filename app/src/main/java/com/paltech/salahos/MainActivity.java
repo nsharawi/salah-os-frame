@@ -120,12 +120,27 @@ public class MainActivity extends Activity {
         String diag;
         try {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
-            ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).lockNow();
-            long t0 = android.os.SystemClock.uptimeMillis();
-            while (pm.isInteractive() && android.os.SystemClock.uptimeMillis() - t0 < 2500) Thread.sleep(50);
+            /* On the menu restart the screen came back on 0.26 s after the lock (12 Dec), so it only counts
+               as off once it has stayed off for 400 ms; each time it wakes, lock it again (up to 4 s). */
+            android.app.admin.DevicePolicyManager dpm =
+                (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            long t0 = android.os.SystemClock.uptimeMillis(), offSince = -1;
+            int locks = 0;
+            while (android.os.SystemClock.uptimeMillis() - t0 < 4000) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (pm.isInteractive()) {
+                    offSince = -1;
+                    dpm.lockNow();
+                    locks++;
+                    Thread.sleep(100);
+                    continue;
+                }
+                if (offSince < 0) offSince = now;
+                if (now - offSince >= 400) break;
+                Thread.sleep(25);
+            }
             long took = android.os.SystemClock.uptimeMillis() - t0;
-            diag = pm.isInteractive() ? "still on after " + took + " ms" : "off after " + took + " ms";
-            Thread.sleep(200);
+            diag = (pm.isInteractive() ? "still on" : "off") + " after " + took + " ms, " + locks + " lock(s)";
         } catch (Throwable t) { diag = "lockNow failed: " + t; }
         android.util.Log.w("SalahOS", "screen off before restart: " + diag);
         try {

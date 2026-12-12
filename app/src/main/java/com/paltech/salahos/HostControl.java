@@ -114,6 +114,8 @@ public class HostControl {
         if (b >= 0) applyBrightness(b);
         int v = prefs.getInt("volume", -1);
         if (v >= 0) applyVolume(v);
+        int l = prefs.getInt("backlight", -1);
+        if (l >= 0) writeBackLight(l == 1);
     }
 
     /** Writes the result of a connection test to files/hostcheck.txt (read by the setup script). */
@@ -195,6 +197,36 @@ public class HostControl {
         pct = Math.max(0, Math.min(100, pct));
         prefs.edit().putInt("volume", pct).apply();
         applyVolume(pct);
+    }
+
+    /* ---- The back light (the Onn frame's ambient light): one GPIO through the vendor's kb_pwr driver.
+       Reading /dev/kb_pwr gives 1 (on) or 0 (off); writing "1" or "0" switches it. Frames without it (the MWE) say -1. ---- */
+    private static final File BACK_LIGHT = new File("/dev/kb_pwr");
+
+    /** 1 on, 0 off, -1 when this frame has no back light. */
+    @JavascriptInterface
+    public int backLight() {
+        if (!BACK_LIGHT.exists()) return -1;
+        try (FileInputStream in = new FileInputStream(BACK_LIGHT)) {
+            int c = in.read();
+            return c == '1' ? 1 : c == '0' ? 0 : -1;
+        } catch (Exception e) { return -1; }
+    }
+
+    /** Switches the back light; true when it worked. */
+    @JavascriptInterface
+    public boolean setBackLight(boolean on) {
+        if (!trusted || !writeBackLight(on)) return false;
+        prefs.edit().putInt("backlight", on ? 1 : 0).apply();   /* kept, and put back at the next start */
+        return true;
+    }
+
+    private boolean writeBackLight(boolean on) {
+        if (!BACK_LIGHT.exists()) return false;
+        try (FileOutputStream out = new FileOutputStream(BACK_LIGHT)) {
+            out.write(on ? '1' : '0'); out.flush();
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */

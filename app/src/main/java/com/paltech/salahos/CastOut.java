@@ -63,10 +63,24 @@ class CastOut {
 
     /* ---------------- Finding speakers ---------------- */
 
+    /* Looking for speakers runs for 20 s at a time (from the picker, or a sound about to play), then stops and lets go of
+       the multicast lock: left on, every mDNS packet on a busy home network woke the frame and touch felt slow (Onn,
+       12 Dec). A picked speaker's address is kept (where), so playing never waits for a scan. */
+    private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable stopScan = new Runnable() { @Override public void run() { stopScan(); } };
+
+    synchronized void stopScan() {
+        try { if (disc != null && nsd != null) nsd.stopServiceDiscovery(disc); } catch (Exception ignored) { }
+        disc = null;
+        try { if (mlock != null && mlock.isHeld()) mlock.release(); } catch (Exception ignored) { }
+        mlock = null;
+    }
+
     synchronized void scan() {
+        h.removeCallbacks(stopScan); h.postDelayed(stopScan, 20000);
         try {
             if (nsd == null) nsd = (NsdManager) ctx.getSystemService(Context.NSD_SERVICE);
-            if (disc != null) return;   /* already looking: discovery keeps running while the app runs */
+            if (disc != null) return;   /* already looking: the 20 s start again */
             WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
             if (wm != null && mlock == null) { mlock = wm.createMulticastLock("salahos-cast"); mlock.setReferenceCounted(false); mlock.acquire(); }
             disc = new NsdManager.DiscoveryListener() {

@@ -1,0 +1,464 @@
+package com.paltech.salahos;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
+import android.net.wifi.WifiManager;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.cert.X509Certificate;
+import java.util.ArrayDeque;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
+/**
+ * Play on a Google Home / Nest speaker (Settings, Adhan & adhkar, Play on). The frames have no Google Play services,
+ * so this speaks the Cast protocol itself: speakers are found over mDNS (_googlecast._tcp, NsdManager), and a sound is
+ * played by opening a TLS connection to the speaker (port 8009), launching Google's Default Media Receiver (CC1AD845)
+ * and asking it to LOAD the public https file (media.salahos.app or app.salahos.com). Messages are CastMessage
+ * protobufs (encoded here by hand: six fields), each with a 4-byte length in front.
+ *
+ * One sound plays at a time. The page (js/cast.js) asks with play(), then reads state() about twice a second and
+ * falls back to the frame's own speaker when it says "error". The speaker's own volume is set for the sound and put
+ * back afterwards, so the owner's music volume is left as it was.
+ */
+class CastOut {
+    private static final String TAG = "SalahCast";
+    private static final String TYPE = "_googlecast._tcp";
+    private static final String APP = "CC1AD845";   /* Default Media Receiver */
+    private static final String NS_CONN = "urn:x-cast:com.google.cast.tp.connection";
+    private static final String NS_BEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
+    private static final String NS_RECV = "urn:x-cast:com.google.cast.receiver";
+    private static final String NS_MEDIA = "urn:x-cast:com.google.cast.media";
+
+    static final class Dev { String id, name, model, host; int port; boolean group; long seen; }
+
+    private final Context ctx;
+    private final SharedPreferences prefs;
+    private final Map<String, Dev> devs = new ConcurrentHashMap<>();
+    private NsdManager nsd;
+    private NsdManager.DiscoveryListener disc;
+    private WifiManager.MulticastLock mlock;
+    private final ArrayDeque<NsdServiceInfo> toResolve = new ArrayDeque<>();
+    private boolean resolving;
+
+
+    CastOut(Context c, SharedPreferences p) { ctx = c.getApplicationContext(); prefs = p; }
+
+    /* ---------------- Finding speakers ---------------- */
+
+    synchronized void scan() {
+        try {
+            if (nsd == null) nsd = (NsdManager) ctx.getSystemService(Context.NSD_SERVICE);
+            if (disc != null) return;   /* already looking: discovery keeps running while the app runs */
+            WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
+            if (wm != null && mlock == null) { mlock = wm.createMulticastLock("salahos-cast"); mlock.setReferenceCounted(false); mlock.acquire(); }
+            disc = new NsdManager.DiscoveryListener() {
+                @Override public void onStartDiscoveryFailed(String t, int e) { Log.w(TAG, "discovery failed " + e); synchronized (CastOut.this) { disc = null; } }
+                @Override public void onStopDiscoveryFailed(String t, int e) { }
+                @Override public void onDiscoveryStarted(String t) { }
+                @Override public void onDiscoveryStopped(String t) { }
+                @Override public void onServiceFound(NsdServiceInfo s) { queue(s); }
+                @Override public void onServiceLost(NsdServiceInfo s) { }
+            };
+            nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, disc);
+        } catch (Exception e) { Log.w(TAG, "scan", e); disc = null; }
+    }
+
+    private void queue(NsdServiceInfo s) {
+        synchronized (toResolve) { toResolve.add(s); }
+        next();
+    }
+
+    /* NsdManager resolves one service at a time on these Android versions */
+    private void next() {
+        NsdServiceInfo s;
+        synchronized (toResolve) { if (resolving || toResolve.isEmpty()) return; s = toResolve.poll(); resolving = true; }
+        try {
+            nsd.resolveService(s, new NsdManager.ResolveListener() {
+                @Override public void onResolveFailed(NsdServiceInfo i, int e) { done(); }
+                @Override public void onServiceResolved(NsdServiceInfo i) { found(i); done(); }
+            });
+        } catch (Exception e) { done(); }
+    }
+
+    private void done() { synchronized (toResolve) { resolving = false; } next(); }
+
+    private static String attr(NsdServiceInfo i, String k) {
+        try { byte[] b = i.getAttributes().get(k); return b == null ? "" : new String(b, StandardCharsets.UTF_8); } catch (Exception e) { return ""; }
+    }
+
+    private void found(NsdServiceInfo i) {
+        Dev d = new Dev();
+        d.id = attr(i, "id"); if (d.id.isEmpty()) d.id = i.getServiceName();
+        d.name = attr(i, "fn"); if (d.name.isEmpty()) d.name = i.getServiceName();
+        d.model = attr(i, "md");
+        d.group = "Google Cast Group".equalsIgnoreCase(d.model);
+        d.host = i.getHost() == null ? null : i.getHost().getHostAddress();
+        d.port = i.getPort();
+        d.seen = System.currentTimeMillis();
+        if (d.host == null) return;
+        /* only speakers and displays that play sound: a TV or Chromecast plays too, so all are listed */
+        devs.put(d.id, d);
+        String picked = prefs.getString("castId", "");
+        if (picked.equals(d.id)) prefs.edit().putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).apply();
+    }
+
+    String list() {
+        JSONArray a = new JSONArray();
+        try {
+            for (Dev d : devs.values()) {
+                JSONObject o = new JSONObject();
+                o.put("id", d.id); o.put("name", d.name); o.put("model", d.group ? "" : d.model); o.put("group", d.group ? 1 : 0);
+                a.put(o);
+            }
+        } catch (Exception ignored) { }
+        return a.toString();
+    }
+
+    void pick(String id) {
+        Dev d = id == null ? null : devs.get(id);
+        SharedPreferences.Editor e = prefs.edit().putString("castId", id == null ? "" : id);
+        if (d != null) e.putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name);
+        e.apply();
+        if (id != null && !id.isEmpty()) scan();
+    }
+
+    /** where the speaker is: as found now, else where it was last found */
+    private Dev where(String id) {
+        Dev d = devs.get(id);
+        if (d != null) return d;
+        if (!id.equals(prefs.getString("castId", ""))) return null;
+        String h = prefs.getString("castHost", "");
+        if (h.isEmpty()) return null;
+        d = new Dev(); d.id = id; d.host = h; d.port = prefs.getInt("castPort", 8009); d.name = prefs.getString("castName", "");
+        return d;
+    }
+
+    /* ---------------- Playing ----------------
+       One connection per speaker stays open while sounds follow one another (the adhan then its dua, one ayah after
+       another), so the receiver app is launched once. Each sound is a queue: the sound itself and, when the page names
+       it, the next one, which the speaker loads ahead so it starts with no gap. When the speaker moves on to that next
+       item by itself, the page's play() of the same address just takes it over. Nothing playing for 30 s (ended,
+       paused or stopped): the receiver app is closed and the speaker's volume put back. */
+
+    private final java.util.concurrent.ExecutorService work = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile Conn conn;
+    private volatile int tok;
+
+    /** Starts url on the speaker from start (s); next = the sound that follows (or ""); vol 0-100, -1 leaves it. */
+    int play(final String id, final String url, final String title, final int vol, final double start, final String next) {
+        scan();
+        final int t = ++tok;
+        Conn c0 = conn;
+        if (c0 != null && c0.usable() && c0.dev.id.equals(id)) c0.expect(t, url, start);
+        else { if (c0 != null) c0.close(true); Conn n = new Conn(id); n.expect(t, url, start); conn = n; }
+        work.execute(new Runnable() { @Override public void run() { Conn c = conn; if (c != null) c.load(t, url, title, vol, start, next); } });
+        return t;
+    }
+
+    /** Pauses the sound playing (the session stays open for a while). */
+    void pause() { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() { c.media("PAUSE", null); } }); }
+
+    /** Carries on after pause(). */
+    void resume() { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() { c.media("PLAY", null); } }); }
+
+    void seek(final double sec) { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() {
+        try { c.media("SEEK", new JSONObject().put("currentTime", Math.max(0, sec)).put("resumeState", "PLAYBACK_START")); } catch (Exception ignored) { } } }); }
+
+    void rate(final double r) { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() {
+        try { c.media("SET_PLAYBACK_RATE", new JSONObject().put("playbackRate", Math.max(.5, Math.min(2, r)))); } catch (Exception ignored) { } } }); }
+
+    /** Ends whatever plays and closes the receiver app now. */
+    void stop() { Conn c = conn; conn = null; if (c != null) c.close(true); }
+
+    /** {"tok":n,"st":"connecting|buffering|playing|paused|ended|error|idle","pos":s,"at":ms,"rate":r,"dur":s} */
+    String state() {
+        Conn c = conn;
+        if (c == null) return "{\"tok\":" + tok + ",\"st\":\"idle\"}";
+        return "{\"tok\":" + c.tok + ",\"st\":\"" + c.st + "\",\"pos\":" + c.pos + ",\"at\":" + c.posAt + ",\"rate\":" + c.rate + ",\"dur\":" + c.dur + "}";
+    }
+
+    /** Sets the speaker's volume now (Settings slider): on the open connection, or by a short one. */
+    void volume(final String id, final int vol) {
+        Conn c = conn;
+        if (c != null && c.alive && c.dev.id.equals(id)) { c.setVol(vol / 100.0); c.before = -1; return; }   /* the owner's own choice now: not put back */
+        work.execute(new Runnable() { @Override public void run() {
+            Dev d = where(id); if (d == null) return;
+            try (Link l = new Link(d)) { l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 1).put("volume", new JSONObject().put("level", vol / 100.0))); }
+            catch (Exception e) { Log.w(TAG, "volume", e); }
+        } });
+    }
+
+    /** One connection to a speaker: TLS, then CastMessage frames. */
+    private static final class Link implements AutoCloseable {
+        final SSLSocket sock; final DataInputStream in; final OutputStream out;
+        static final String SRC = "sender-salahos";
+
+        Link(Dev d) throws Exception {
+            SSLContext sc = SSLContext.getInstance("TLS");
+            /* Cast devices use their own certificates, not a public authority's: the link is still encrypted */
+            sc.init(null, new TrustManager[]{ new X509TrustManager() {
+                public void checkClientTrusted(X509Certificate[] c, String a) { }
+                public void checkServerTrusted(X509Certificate[] c, String a) { }
+                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+            } }, null);
+            Socket raw = new Socket();
+            raw.connect(new InetSocketAddress(d.host, d.port), 4000);
+            sock = (SSLSocket) sc.getSocketFactory().createSocket(raw, d.host, d.port, true);
+            sock.setSoTimeout(1000);
+            sock.startHandshake();
+            in = new DataInputStream(sock.getInputStream());
+            out = sock.getOutputStream();
+            send("receiver-0", NS_CONN, new JSONObject().put("type", "CONNECT"));
+        }
+
+        synchronized void send(String dest, String ns, JSONObject j) throws IOException {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            varField(b, 1, 0);                   /* protocol_version CASTV2_1_0 */
+            strField(b, 2, SRC);
+            strField(b, 3, dest);
+            strField(b, 4, ns);
+            varField(b, 5, 0);                   /* payload_type STRING */
+            strField(b, 6, j.toString());
+            byte[] m = b.toByteArray();
+            out.write(new byte[]{ (byte) (m.length >>> 24), (byte) (m.length >>> 16), (byte) (m.length >>> 8), (byte) m.length });
+            out.write(m); out.flush();
+        }
+
+        /** the next message as {ns, src, json}, or null when none came within the socket timeout */
+        String[] read() throws IOException {
+            int n;
+            try { n = in.readInt(); } catch (java.net.SocketTimeoutException e) { return null; }
+            if (n < 0 || n > 1 << 20) throw new IOException("bad length");
+            byte[] m = new byte[n]; in.readFully(m);
+            String src = "", ns = "", pl = "";
+            int i = 0;
+            while (i < n) {
+                long[] key = varint(m, i); i = (int) key[1];
+                int f = (int) (key[0] >>> 3), w = (int) (key[0] & 7);
+                if (w == 0) { i = (int) varint(m, i)[1]; }
+                else if (w == 2) {
+                    long[] len = varint(m, i); i = (int) len[1];
+                    String s = new String(m, i, (int) len[0], StandardCharsets.UTF_8); i += (int) len[0];
+                    if (f == 2) src = s; else if (f == 4) ns = s; else if (f == 6) pl = s;
+                } else throw new IOException("wire " + w);
+            }
+            return new String[]{ ns, src, pl };
+        }
+
+        @Override public void close() { try { sock.close(); } catch (Exception ignored) { } }
+
+        private static void varint(ByteArrayOutputStream b, long v) { while ((v & ~0x7FL) != 0) { b.write((int) ((v & 0x7F) | 0x80)); v >>>= 7; } b.write((int) v); }
+        private static void varField(ByteArrayOutputStream b, int f, long v) { varint(b, (f << 3)); varint(b, v); }
+        private static void strField(ByteArrayOutputStream b, int f, String s) { byte[] x = s.getBytes(StandardCharsets.UTF_8); varint(b, (f << 3) | 2); varint(b, x.length); b.write(x, 0, x.length); }
+        private static long[] varint(byte[] m, int i) { long v = 0; int sh = 0; while (true) { int c = m[i++] & 0xFF; v |= (long) (c & 0x7F) << sh; if ((c & 0x80) == 0) break; sh += 7; } return new long[]{ v, i }; }
+    }
+
+    /** The open connection to one speaker, with its receiver app and the sound it plays now. */
+    private final class Conn implements Runnable {
+        final Dev dev; final String id;
+        volatile boolean alive = true, closed;
+        volatile int tok; volatile String url = "", st = "connecting";
+        volatile double pos, dur, rate = 1; volatile long posAt;
+        Link link; String transport, sessionId; long mediaSession = -1; int curItem = -1;
+        /* what the speaker itself is doing with its current item (it may already be on the queued next one) */
+        volatile String rs = ""; volatile double rpos, rdur; volatile long rposAt;
+        final Map<Integer, String> itemUrl = new ConcurrentHashMap<>();
+        double before = -1; boolean volDone; int wantVol = -1;
+        int req = 10; long quietSince = 0;
+        final Object ready = new Object();
+
+        Conn(String i) { id = i; Dev d = where(i); dev = d != null ? d : new Dev(); if (d == null) dev.id = i; new Thread(this, "cast-conn").start(); }
+
+        /** the page's newest sound; until the speaker says otherwise it is connecting */
+        void expect(int t, String u, double start) {
+            tok = t; url = u;
+            if (took(u)) { st = rs; pos = rpos; posAt = rposAt; dur = rdur; }   /* the speaker already moved on to it */
+            else { st = "connecting"; pos = start; posAt = System.currentTimeMillis(); dur = 0; }
+        }
+
+        /* still worth reusing: connecting, or the speaker is on a sound (playing, buffering or paused). Once it has
+           finished and gone quiet the receiver app may close itself at any moment, so a new sound opens a new link. */
+        boolean usable() {
+            if (!alive || closed) return false;
+            String s0 = st, r0 = rs;
+            return "connecting".equals(s0) || "playing".equals(s0) || "buffering".equals(s0) || "paused".equals(s0)
+                || "playing".equals(r0) || "buffering".equals(r0) || "paused".equals(r0);
+        }
+
+        /* the last sound asked for, so a link that fails before it starts can be tried once more on a fresh one */
+        String lu, ltitle, lnext; int lt = -1, lvol = -1; double lstart; boolean played, retried;
+
+        /** the link failed: a sound that hadn't started yet gets one more try on a new link; true when one was made */
+        synchronized boolean retry() {
+            Conn cur = conn;
+            if (retried || played || lt < 0 || lt != CastOut.this.tok || (cur != this && cur != null)) return false;
+            retried = true;
+            final Conn n = new Conn(id); n.retried = true; n.expect(lt, lu, lstart); conn = n;
+            final int t = lt; final String u = lu, ti = ltitle, nx = lnext; final int v = lvol; final double s0 = lstart;
+            work.execute(new Runnable() { @Override public void run() { n.load(t, u, ti, v, s0, nx); } });
+            Log.i(TAG, "retry on a new link");
+            return true;
+        }
+
+        boolean took(String u) { return curItem >= 0 && u.equals(itemUrl.get(curItem)) && ("playing".equals(rs) || "buffering".equals(rs));
+        }
+
+        void setVol(double lv) {
+            try { if (link != null) link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("level", Math.max(0, Math.min(1, lv))))); } catch (Exception ignored) { }
+        }
+
+        void media(String type, JSONObject extra) {
+            try {
+                if (link == null || transport == null || mediaSession < 0) return;
+                if ("PAUSE".equals(type) && !"playing".equals(st) && !"buffering".equals(st)) return;
+                JSONObject j = extra != null ? extra : new JSONObject();
+                j.put("type", type).put("requestId", ++req).put("mediaSessionId", mediaSession);
+                link.send(transport, NS_MEDIA, j);
+            } catch (Exception e) { Log.w(TAG, type, e); }
+        }
+
+        private JSONObject item(String u, String title, double start) throws Exception {
+            JSONObject media = new JSONObject().put("contentId", u).put("contentType", "audio/mpeg").put("streamType", "BUFFERED")
+                .put("metadata", new JSONObject().put("metadataType", 3).put("title", title == null || title.isEmpty() ? "Salah OS" : title).put("artist", "Salah OS"));
+            JSONObject it = new JSONObject().put("media", media).put("autoplay", true).put("preloadTime", 8);
+            if (start > 0) it.put("startTime", start);
+            return it;
+        }
+
+        /** waits (up to 15 s) until the receiver app is up */
+        private boolean up() {
+            long end = System.currentTimeMillis() + 15000;
+            synchronized (ready) { while (alive && transport == null && System.currentTimeMillis() < end) { try { ready.wait(250); } catch (InterruptedException ignored) { } } }
+            return transport != null;
+        }
+
+        void load(int t, String u, String title, int vol, double start, String next) {
+            if (t != tok) return;   /* a newer sound already asked */
+            wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false;
+            if (!up()) { if (t == tok && !retry()) st = "error"; return; }
+            try {
+                if (vol >= 0 && volDone) setVol(vol / 100.0);
+                if (!took(u)) {
+                    JSONArray items = new JSONArray().put(item(u, title, start));
+                    if (next != null && !next.isEmpty()) items.put(item(next, title, 0));
+                    itemUrl.clear(); curItem = -1;
+                    link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_LOAD").put("requestId", ++req).put("sessionId", sessionId)
+                        .put("items", items).put("startIndex", 0).put("repeatMode", "REPEAT_OFF"));
+                } else if (next != null && !next.isEmpty() && !itemUrl.containsValue(next) && mediaSession >= 0) {
+                    link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_INSERT").put("requestId", ++req).put("mediaSessionId", mediaSession)
+                        .put("items", new JSONArray().put(item(next, title, 0))));
+                }
+            } catch (Exception e) { Log.w(TAG, "load", e); if (t == tok && !retry()) st = "error"; }
+        }
+
+        void close(final boolean now) {
+            if (closed) return; closed = true; alive = false;
+            final Link l = link; final String sid = sessionId; final double b = before;
+            if (l == null) return;
+            new Thread(new Runnable() { @Override public void run() {
+                try {
+                    if (sid != null) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "STOP").put("requestId", 99999).put("sessionId", sid));
+                    if (b >= 0) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99998).put("volume", new JSONObject().put("level", b)));
+                } catch (Exception ignored) { }
+                l.close();
+            } }, "cast-close").start();
+        }
+
+        @Override public void run() {
+            Dev d = dev.host != null ? dev : null;
+            for (int i = 0; d == null && i < 16 && alive; i++) { try { Thread.sleep(250); } catch (InterruptedException ignored) { } d = where(id); }
+            if (d == null) { st = "error"; alive = false; if (conn == this) conn = null; return; }
+            dev.host = d.host; dev.port = d.port; dev.name = d.name;
+            long beat = 0;
+            try {
+                link = new Link(d);
+                link.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req));
+                link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", ++req).put("appId", APP));
+                while (alive) {
+                    long now = System.currentTimeMillis();
+                    if (now - beat > 5000) { beat = now; link.send("receiver-0", NS_BEAT, new JSONObject().put("type", "PING")); }
+                    boolean busy = "playing".equals(st) || "buffering".equals(st) || "connecting".equals(st);
+                    if (busy) quietSince = 0; else if (quietSince == 0) quietSince = now; else if (now - quietSince > 30000) break;
+                    String[] m = link.read();
+                    if (m == null) { if (transport != null && mediaSession >= 0 && "playing".equals(st)) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req).put("mediaSessionId", mediaSession)); continue; }
+                    JSONObject j; try { j = new JSONObject(m[2]); } catch (Exception e) { continue; }
+                    String type = j.optString("type");
+                    if (NS_BEAT.equals(m[0]) && "PING".equals(type)) { link.send(m[1], NS_BEAT, new JSONObject().put("type", "PONG")); continue; }
+                    if ("CLOSE".equals(type) && m[1].equals(transport)) { st = "ended"; break; }
+                    if ("RECEIVER_STATUS".equals(type)) {
+                        JSONObject status = j.optJSONObject("status"); if (status == null) continue;
+                        JSONObject v = status.optJSONObject("volume");
+                        if (v != null && !volDone && v.has("level")) { before = v.optDouble("level", -1); volDone = true; if (wantVol >= 0) setVol(wantVol / 100.0); }
+                        JSONArray apps = status.optJSONArray("applications");
+                        boolean ours = false;
+                        if (apps != null) for (int k = 0; k < apps.length(); k++) {
+                            JSONObject a = apps.getJSONObject(k);
+                            if (!APP.equals(a.optString("appId"))) continue;
+                            ours = true;
+                            if (transport == null) {
+                                transport = a.optString("transportId"); sessionId = a.optString("sessionId");
+                                link.send(transport, NS_CONN, new JSONObject().put("type", "CONNECT"));
+                                synchronized (ready) { ready.notifyAll(); }
+                            }
+                        }
+                        if (transport != null && !ours && apps != null) { st = "ended"; break; }   /* someone else took the speaker */
+                    } else if ("MEDIA_STATUS".equals(type)) {
+                        JSONArray a = j.optJSONArray("status");
+                        if (a == null || a.length() == 0) continue;
+                        JSONObject s = a.getJSONObject(0);
+                        mediaSession = s.optLong("mediaSessionId", mediaSession);
+                        JSONArray items = s.optJSONArray("items");
+                        if (items != null) for (int k = 0; k < items.length(); k++) { JSONObject it = items.getJSONObject(k); JSONObject md = it.optJSONObject("media");
+                            if (md != null) itemUrl.put(it.optInt("itemId"), md.optString("contentId")); }
+                        int ci = s.optInt("currentItemId", curItem);
+                        if (ci != curItem) {
+                            /* the speaker moved on to the queued next sound: the page's sound has ended */
+                            if (curItem >= 0 && url.equals(itemUrl.get(curItem)) && !"connecting".equals(st)) st = "ended";
+                            curItem = ci; rs = ""; rdur = 0;
+                        }
+                        if (s.has("currentTime")) { rpos = s.optDouble("currentTime", rpos); rposAt = System.currentTimeMillis(); }
+                        rate = s.optDouble("playbackRate", rate);
+                        JSONObject md = s.optJSONObject("media"); if (md != null && md.has("duration")) rdur = md.optDouble("duration", rdur);
+                        String ps = s.optString("playerState"), why = s.optString("idleReason");
+                        if ("PLAYING".equals(ps)) rs = "playing";
+                        else if ("BUFFERING".equals(ps)) { if (!"playing".equals(rs)) rs = "buffering"; }
+                        else if ("PAUSED".equals(ps)) rs = "paused";
+                        else if ("IDLE".equals(ps)) rs = "ERROR".equals(why) ? "error" : why.length() > 0 ? "ended" : rs;
+                        /* only the page's own sound is reported (not a queued next one it hasn't asked for yet) */
+                        String ciUrl = itemUrl.get(curItem);
+                        boolean mine = ciUrl == null ? !"ended".equals(st) : ciUrl.equals(url);
+                        if (!mine) continue;
+                        if (rs.length() > 0 && !("connecting".equals(st) && "ended".equals(rs))) st = rs;
+                        if ("playing".equals(st)) played = true;
+                        pos = rpos; posAt = rposAt; dur = rdur;
+                    } else if ("LOAD_FAILED".equals(type) || "LAUNCH_ERROR".equals(type) || "INVALID_REQUEST".equals(type)) { st = "error"; }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "conn", e);
+                alive = false;
+                if (!retry() && !"ended".equals(st)) st = "error";
+            }
+            alive = false;
+            if (conn == this) conn = null;
+            close(true);
+        }
+    }
+}

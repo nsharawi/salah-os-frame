@@ -27,10 +27,11 @@
   .overlay .frame { display: inline; }
   .overlay.go .word { animation: fadeOut calc(var(--t) * .8s) ease-in-out both; }
   .overlay.go .fx { animation: fadeOut calc(var(--t) * .6s) calc(var(--t) * 1s) both; }
-  /* The arch grows by its real size, not by transform: scale(). Scaled, the Onn's WebView 106 stretched a picture
-     drawn at the small size up to 18x, so the walk-in looked pixelated (Dean, 11 Dec); sized, it is drawn sharp at
-     every step. The 55% point stays where it was, as with the old transform-origin. */
-  #stage.overlay .logo { flex: none; will-change: auto; }
+  /* The arch grows by transform: scale() (smooth, on the GPU), but is redrawn at its real size twice on the way
+     (x2.3 and x5.9), so it is never stretched more than about 3x. Scaled all the way, the Onn's WebView 106
+     stretched the small picture up to 18x and it looked pixelated; resized every frame it was sharp but laggy
+     (Dean, 11 Dec). The 55% point stays where it was. */
+  #stage.overlay .logo { flex: none; }
   #stage.overlay.go .logo { animation: walkInSize calc(var(--t) * 2s) calc(var(--t) * 1s) linear both; }
   .overlay.go .fade-white { animation: fadeIn calc(var(--t) * .9s) calc(var(--t) * 1.6s) ease-in both, fadeOut calc(var(--t) * .5s) calc(var(--t) * 2.5s) ease-in-out forwards; }
   /* half a second before the doorway fills the screen, its light dissolves and the next screen is seen through it */
@@ -51,7 +52,7 @@
 
   @keyframes logoIn { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
   @keyframes walkIn { 0% { transform: scale(1.000); } 10% { transform: scale(1.104); } 20% { transform: scale(1.233); } 30% { transform: scale(1.395); } 40% { transform: scale(1.607); } 50% { transform: scale(1.895); } 60% { transform: scale(2.308); } 65% { transform: scale(2.590); } 70% { transform: scale(2.951); } 75% { transform: scale(3.429); } 80% { transform: scale(4.091); } 84% { transform: scale(4.839); } 88% { transform: scale(5.921); } 91% { transform: scale(7.115); } 94% { transform: scale(8.911); } 96% { transform: scale(10.714); } 98% { transform: scale(13.433); } 100% { transform: scale(18.000); } }
-  @keyframes walkInSize { 0% { height: 57.07vh; top: -4.060vh; } 10% { height: 63.01vh; top: -4.357vh; } 20% { height: 70.37vh; top: -4.725vh; } 30% { height: 79.61vh; top: -5.187vh; } 40% { height: 91.71vh; top: -5.792vh; } 50% { height: 108.15vh; top: -6.614vh; } 60% { height: 131.72vh; top: -7.792vh; } 65% { height: 147.81vh; top: -8.597vh; } 70% { height: 168.41vh; top: -9.627vh; } 75% { height: 195.69vh; top: -10.991vh; } 80% { height: 233.47vh; top: -12.880vh; } 84% { height: 276.16vh; top: -15.015vh; } 88% { height: 337.91vh; top: -18.102vh; } 91% { height: 406.05vh; top: -21.509vh; } 94% { height: 508.55vh; top: -26.634vh; } 96% { height: 611.45vh; top: -31.779vh; } 98% { height: 766.62vh; top: -39.538vh; } 100% { height: 1027.26vh; top: -52.569vh; } }
+  @keyframes walkInSize { 0% { height: 57.07vh; top: -4.060vh; transform: scale(1.0000); } 10% { height: 57.07vh; top: -4.060vh; transform: scale(1.1040); } 20% { height: 57.07vh; top: -4.060vh; transform: scale(1.2330); } 30% { height: 57.07vh; top: -4.060vh; transform: scale(1.3950); } 40% { height: 57.07vh; top: -4.060vh; transform: scale(1.6070); } 50% { height: 57.07vh; top: -4.060vh; transform: scale(1.8950); } 59.99% { height: 57.07vh; top: -4.060vh; transform: scale(2.3080); } 60% { height: 131.72vh; top: -7.792vh; transform: scale(1.0000); } 65% { height: 131.72vh; top: -7.792vh; transform: scale(1.1222); } 70% { height: 131.72vh; top: -7.792vh; transform: scale(1.2786); } 75% { height: 131.72vh; top: -7.792vh; transform: scale(1.4857); } 80% { height: 131.72vh; top: -7.792vh; transform: scale(1.7725); } 84% { height: 131.72vh; top: -7.792vh; transform: scale(2.0966); } 87.99% { height: 131.72vh; top: -7.792vh; transform: scale(2.5654); } 88% { height: 337.91vh; top: -18.102vh; transform: scale(1.0000); } 91% { height: 337.91vh; top: -18.102vh; transform: scale(1.2017); } 94% { height: 337.91vh; top: -18.102vh; transform: scale(1.5050); } 96% { height: 337.91vh; top: -18.102vh; transform: scale(1.8095); } 98% { height: 337.91vh; top: -18.102vh; transform: scale(2.2687); } 100% { height: 337.91vh; top: -18.102vh; transform: scale(3.0400); } }
   @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes fadeOut { to { opacity: 0; } }
   @keyframes whiteHold { 0% { opacity: 0; } 20% { opacity: 1; } 45% { opacity: 1; } 100% { opacity: 0; } }

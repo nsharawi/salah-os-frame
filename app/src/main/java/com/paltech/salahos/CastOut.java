@@ -167,7 +167,7 @@ class CastOut {
         scan();
         final int t = ++tok;
         Conn c0 = conn;
-        if (c0 != null && c0.alive && c0.dev.id.equals(id)) c0.expect(t, url, start);
+        if (c0 != null && c0.usable() && c0.dev.id.equals(id)) c0.expect(t, url, start);
         else { if (c0 != null) c0.close(true); Conn n = new Conn(id); n.expect(t, url, start); conn = n; }
         work.execute(new Runnable() { @Override public void run() { Conn c = conn; if (c != null) c.load(t, url, title, vol, start, next); } });
         return t;
@@ -294,6 +294,30 @@ class CastOut {
             else { st = "connecting"; pos = start; posAt = System.currentTimeMillis(); dur = 0; }
         }
 
+        /* still worth reusing: connecting, or the speaker is on a sound (playing, buffering or paused). Once it has
+           finished and gone quiet the receiver app may close itself at any moment, so a new sound opens a new link. */
+        boolean usable() {
+            if (!alive || closed) return false;
+            String s0 = st, r0 = rs;
+            return "connecting".equals(s0) || "playing".equals(s0) || "buffering".equals(s0) || "paused".equals(s0)
+                || "playing".equals(r0) || "buffering".equals(r0) || "paused".equals(r0);
+        }
+
+        /* the last sound asked for, so a link that fails before it starts can be tried once more on a fresh one */
+        String lu, ltitle, lnext; int lt = -1, lvol = -1; double lstart; boolean played, retried;
+
+        /** the link failed: a sound that hadn't started yet gets one more try on a new link; true when one was made */
+        synchronized boolean retry() {
+            Conn cur = conn;
+            if (retried || played || lt < 0 || lt != CastOut.this.tok || (cur != this && cur != null)) return false;
+            retried = true;
+            final Conn n = new Conn(id); n.retried = true; n.expect(lt, lu, lstart); conn = n;
+            final int t = lt; final String u = lu, ti = ltitle, nx = lnext; final int v = lvol; final double s0 = lstart;
+            work.execute(new Runnable() { @Override public void run() { n.load(t, u, ti, v, s0, nx); } });
+            Log.i(TAG, "retry on a new link");
+            return true;
+        }
+
         boolean took(String u) { return curItem >= 0 && u.equals(itemUrl.get(curItem)) && ("playing".equals(rs) || "buffering".equals(rs));
         }
 
@@ -328,8 +352,8 @@ class CastOut {
 
         void load(int t, String u, String title, int vol, double start, String next) {
             if (t != tok) return;   /* a newer sound already asked */
-            wantVol = vol;
-            if (!up()) { if (t == tok) st = "error"; return; }
+            wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false;
+            if (!up()) { if (t == tok && !retry()) st = "error"; return; }
             try {
                 if (vol >= 0 && volDone) setVol(vol / 100.0);
                 if (!took(u)) {
@@ -342,7 +366,7 @@ class CastOut {
                     link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_INSERT").put("requestId", ++req).put("mediaSessionId", mediaSession)
                         .put("items", new JSONArray().put(item(next, title, 0))));
                 }
-            } catch (Exception e) { Log.w(TAG, "load", e); if (t == tok) st = "error"; }
+            } catch (Exception e) { Log.w(TAG, "load", e); if (t == tok && !retry()) st = "error"; }
         }
 
         void close(final boolean now) {
@@ -423,13 +447,16 @@ class CastOut {
                         boolean mine = ciUrl == null ? !"ended".equals(st) : ciUrl.equals(url);
                         if (!mine) continue;
                         if (rs.length() > 0 && !("connecting".equals(st) && "ended".equals(rs))) st = rs;
+                        if ("playing".equals(st)) played = true;
                         pos = rpos; posAt = rposAt; dur = rdur;
                     } else if ("LOAD_FAILED".equals(type) || "LAUNCH_ERROR".equals(type) || "INVALID_REQUEST".equals(type)) { st = "error"; }
                 }
             } catch (Exception e) {
                 Log.w(TAG, "conn", e);
-                if (!"ended".equals(st)) st = "error";
+                alive = false;
+                if (!retry() && !"ended".equals(st)) st = "error";
             }
+            alive = false;
             if (conn == this) conn = null;
             close(true);
         }

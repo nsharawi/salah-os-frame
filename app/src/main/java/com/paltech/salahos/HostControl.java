@@ -53,6 +53,9 @@ public class HostControl {
      */
     volatile boolean local;
 
+    /** Play on a Google Home / Nest speaker (see CastOut). */
+    final CastOut cast;
+
     /** The Quran recitations kept on the frame (see QuranStore). */
     final QuranStore quran;
 
@@ -103,6 +106,8 @@ public class HostControl {
         priv = new File(a.getFilesDir(), "adbkey");
         pub = new File(a.getFilesDir(), "adbkey.pub");
         quran = new QuranStore(a);
+        cast = new CastOut(a, prefs);
+        if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
         } catch (Throwable ignored) { }
@@ -228,6 +233,38 @@ public class HostControl {
             return true;
         } catch (Exception e) { return false; }
     }
+
+    /* ---- Play on (Cast speakers; js/cast.js). The page asks; CastOut does the talking. ---- */
+
+    /** Starts looking for speakers on the Wi-Fi (keeps looking while the app runs). */
+    @JavascriptInterface
+    public void castScan() { if (trusted) cast.scan(); }
+
+    /** The speakers found: JSON [{id, name, model, group}]. */
+    @JavascriptInterface
+    public String castList() { return trusted ? cast.list() : "[]"; }
+
+    /** The speaker sounds go to; "" = the frame. */
+    @JavascriptInterface
+    public void castPick(String id) { if (trusted) cast.pick(id); }
+
+    /** Sets a speaker's own volume, 0-100. */
+    @JavascriptInterface
+    public void castVol(String id, int v) { if (trusted && id != null) cast.volume(id, Math.max(0, Math.min(100, v))); }
+
+    /** Plays a public https file on the speaker; vol 0-100 for this sound (-1 leaves it). Returns its number for castState(). */
+    @JavascriptInterface
+    public int castPlay(String id, String url, String title, int vol) {
+        if (!trusted || id == null || url == null || !url.startsWith("https://")) return -1;
+        return cast.play(id, url, title, vol);
+    }
+
+    /** {tok, st: connecting|buffering|playing|paused|ended|error|idle, pos, dur} */
+    @JavascriptInterface
+    public String castState() { return cast.state(); }
+
+    @JavascriptInterface
+    public void castStop() { if (trusted) cast.stop(); }
 
     /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */
 

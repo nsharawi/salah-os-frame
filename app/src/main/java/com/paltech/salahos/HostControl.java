@@ -256,10 +256,29 @@ public class HostControl {
     @JavascriptInterface
     public int castPlay(String id, String url, String title, int vol) {
         if (!trusted || id == null || url == null || !url.startsWith("https://")) return -1;
-        return cast.play(id, url, title, vol);
+        return cast.play(id, url, title, vol, 0, "");
     }
 
-    /** {tok, st: connecting|buffering|playing|paused|ended|error|idle, pos, dur} */
+    /** castPlay, from start (s), with the sound that follows (next, or "") queued on the speaker so it starts with no gap. */
+    @JavascriptInterface
+    public int castPlay2(String id, String url, String title, int vol, double start, String next) {
+        if (!trusted || id == null || url == null || !url.startsWith("https://")) return -1;
+        return cast.play(id, url, title, vol, start, next != null && next.startsWith("https://") ? next : "");
+    }
+
+    @JavascriptInterface
+    public void castPause() { if (trusted) cast.pause(); }
+
+    @JavascriptInterface
+    public void castResume() { if (trusted) cast.resume(); }
+
+    @JavascriptInterface
+    public void castSeek(double sec) { if (trusted) cast.seek(sec); }
+
+    @JavascriptInterface
+    public void castRate(double r) { if (trusted) cast.rate(r); }
+
+    /** {tok, st: connecting|buffering|playing|paused|ended|error|idle, pos (s, at time at, ms), rate, dur} */
     @JavascriptInterface
     public String castState() { return cast.state(); }
 

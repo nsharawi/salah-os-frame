@@ -39,7 +39,7 @@ jobs:
           # stub libcutils for linking (the device provides the real one)
           echo 'int property_get(const char*k,char*v,const char*d){return 0;} int property_set(const char*k,const char*v){return 0;}' > /tmp/stub.c
           $CC -shared -o /tmp/libcutils.so /tmp/stub.c -Wl,-soname,libcutils.so
-          $CC -shared -fPIC -O2 -Wno-error -w $FL $INC -o /tmp/libbt-aic.so $SRCS -L/tmp -lcutils -llog -Wl,-soname,libbt-aic.so -Wl,--no-undefined 2>&1 | grep -E 'error|undefined' | head -60
+          $CC -shared -fPIC -O2 -Wno-error -w $FL $INC -o /tmp/libbt-aic.so $SRCS -L/tmp -lcutils -llog -lm -Wl,-soname,libbt-aic.so -Wl,--no-undefined 2>&1 | grep -E 'error|undefined' | head -60
           file /tmp/libbt-aic.so; sha256sum /tmp/libbt-aic.so
           $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d /tmp/libbt-aic.so | grep NEEDED
           strings /tmp/libbt-aic.so | grep -i -E "BT_ANDROID|libbt-vendor_uart Version" | head

@@ -18,6 +18,7 @@ jobs:
           git clone -q --depth 1 --branch android13-release --filter=blob:none --sparse https://android.googlesource.com/platform/packages/modules/Bluetooth /tmp/btm
           git -C /tmp/btm sparse-checkout set system/include system/hci/include system/device/include system/stack/include system/internal_include system/types system/osi/include
           git clone -q --depth 1 --branch android13-release https://android.googlesource.com/platform/system/core /tmp/core
+          git clone -q --depth 1 --branch android13-release https://android.googlesource.com/platform/system/logging /tmp/logging
           L=/tmp/aic/src/libbt-vendor/aicbt/libbt
           echo "== Android.mk"; cat $L/Android.mk
           echo "== tree"; find $L -maxdepth 2 | sort
@@ -29,7 +30,7 @@ jobs:
           L=/tmp/aic/src/libbt-vendor/aicbt/libbt
           CC=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi33-clang
           mkdir -p /tmp/gen && bash $L/gen-buildcfg.sh $L/include/vnd_generic.txt /tmp/gen/vnd_buildcfg.h && head -30 /tmp/gen/vnd_buildcfg.h
-          INC="-I/tmp/gen -I$L/include -I$L/codec/sbc -I$L/codec/plc -I/tmp/btm/system/hci/include -I/tmp/btm/system/device/include -I/tmp/btm/system -I/tmp/core/libcutils/include -I/tmp/core/libutils/include -I/tmp/btm/system/include -I/tmp/btm/system/stack/include -I/tmp/btm/system/internal_include"
+          INC="-I/tmp/gen -I$L/include -I$L/codec/sbc -I$L/codec/plc -I/tmp/btm/system/hci/include -I/tmp/btm/system/device/include -I/tmp/btm/system -I/tmp/logging/liblog/include -I/tmp/core/libcutils/include -I/tmp/core/libsystem/include -I/tmp/core/libutils/include -I/tmp/btm/system/include -I/tmp/btm/system/stack/include -I/tmp/btm/system/internal_include"
           # flags from Android.mk LOCAL_CFLAGS
           FL="-DHAS_NO_BDROID_BUILDCFG -DUSE_BLUETOOTH_AIC8800"
           echo "CFLAGS from mk: $FL"
@@ -38,7 +39,7 @@ jobs:
           # stub libcutils for linking (the device provides the real one)
           echo 'int property_get(const char*k,char*v,const char*d){return 0;} int property_set(const char*k,const char*v){return 0;}' > /tmp/stub.c
           $CC -shared -o /tmp/libcutils.so /tmp/stub.c -Wl,-soname,libcutils.so
-          $CC -shared -fPIC -O2 -Wno-error -w $FL $INC -o /tmp/libbt-aic.so $SRCS -L/tmp -lcutils -llog -Wl,-soname,libbt-aic.so -Wl,--no-undefined 2>&1 | tail -60
+          $CC -shared -fPIC -O2 -Wno-error -w $FL $INC -o /tmp/libbt-aic.so $SRCS -L/tmp -lcutils -llog -Wl,-soname,libbt-aic.so -Wl,--no-undefined 2>&1 | grep -E 'error|undefined' | head -60
           file /tmp/libbt-aic.so; sha256sum /tmp/libbt-aic.so
           $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d /tmp/libbt-aic.so | grep NEEDED
           strings /tmp/libbt-aic.so | grep -i -E "BT_ANDROID|libbt-vendor_uart Version" | head

@@ -1,0 +1,29 @@
+name: Build Onn brightness overlay
+on:
+  workflow_dispatch:
+  push:
+    paths: ['overlay/**', '.github/workflows/build-overlay.yml']
+    branches-ignore: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build static RRO
+        run: |
+          set -e
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          JAR=$(ls -d "$ANDROID_HOME"/platforms/android-3[3-9] 2>/dev/null | sort -V | head -1)/android.jar
+          echo "build-tools $BT, $JAR"
+          cd overlay/onn-brightness
+          "$BT/aapt2" compile --dir res -o res.zip
+          "$BT/aapt2" link -o unsigned.apk --manifest AndroidManifest.xml -I "$JAR" res.zip --min-sdk-version 29 --target-sdk-version 33
+          "$BT/zipalign" -f 4 unsigned.apk aligned.apk
+          keytool -genkeypair -keystore k.jks -storepass overlay -keypass overlay -alias o -keyalg RSA -keysize 2048 -validity 10000 -dname CN=SalahOS
+          "$BT/apksigner" sign --ks k.jks --ks-pass pass:overlay --out SalahOSBrightnessOverlay.apk aligned.apk
+          "$BT/aapt2" dump resources SalahOSBrightnessOverlay.apk
+          sha256sum SalahOSBrightnessOverlay.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onn-brightness-overlay
+          path: overlay/onn-brightness/SalahOSBrightnessOverlay.apk

@@ -115,10 +115,23 @@ public class MainActivity extends Activity {
         try { Thread.sleep(450); } catch (InterruptedException ignored) { }
         /* Then the screen off altogether: dimming alone still let the box show on the restart after an update
            (Dean, 11 Dec). Android does not wake a screen that is off to show it. */
+        /* The box still showed lit on the update restart (12 Dec), so wait until the screen is really off
+           before restarting, and note what happened so it can be read after the boot. */
+        String diag;
         try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
             ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).lockNow();
-            Thread.sleep(300);
-        } catch (Throwable t) { android.util.Log.w("SalahOS", "screen off before restart: " + t); }
+            long t0 = android.os.SystemClock.uptimeMillis();
+            while (pm.isInteractive() && android.os.SystemClock.uptimeMillis() - t0 < 2500) Thread.sleep(50);
+            long took = android.os.SystemClock.uptimeMillis() - t0;
+            diag = pm.isInteractive() ? "still on after " + took + " ms" : "off after " + took + " ms";
+            Thread.sleep(200);
+        } catch (Throwable t) { diag = "lockNow failed: " + t; }
+        android.util.Log.w("SalahOS", "screen off before restart: " + diag);
+        try {
+            getSharedPreferences("frame", MODE_PRIVATE).edit()
+                .putString("restart_diag", diag + " @" + System.currentTimeMillis()).commit();
+        } catch (Throwable ignored) { }
     }
 
     void showRestarting(final int kind) {

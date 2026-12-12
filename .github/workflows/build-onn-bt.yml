@@ -1,0 +1,50 @@
+name: Build Onn AIC Bluetooth library
+on:
+  push:
+    paths: ['.github/workflows/build-onn-bt.yml', 'tools/onn-bt/**']
+    branches: [onn-bt]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch sources
+        run: |
+          set -e
+          git clone -q https://github.com/radxa-pkg/aic8800 /tmp/aic && git -C /tmp/aic checkout -q 5a7b23b5e0b4f984718dedfa92bb4d85fa94be73
+          git clone -q --depth 1 --branch android13-release --filter=blob:none --sparse https://android.googlesource.com/platform/packages/modules/Bluetooth /tmp/btm
+          git -C /tmp/btm sparse-checkout set system/include system/stack/include system/internal_include system/types system/osi/include
+          git clone -q --depth 1 --branch android13-release https://android.googlesource.com/platform/system/core /tmp/core
+          L=/tmp/aic/src/libbt-vendor/aicbt/libbt
+          echo "== Android.mk"; cat $L/Android.mk
+          echo "== tree"; find $L -maxdepth 2 | sort
+          echo "== bt_vendor_lib.h"; find /tmp/btm -name bt_vendor_lib.h
+      - name: Build (armeabi-v7a, API 33)
+        run: |
+          set -e
+          L=/tmp/aic/src/libbt-vendor/aicbt/libbt
+          CC=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi33-clang
+          VH=$(dirname $(find /tmp/btm -name bt_vendor_lib.h | head -1))
+          INC="-I$L/include -I$L/src -I$VH -I$(dirname $VH) -I/tmp/core/libcutils/include -I/tmp/core/libutils/include -I/tmp/btm/system/include -I/tmp/btm/system/stack/include -I/tmp/btm/system/internal_include"
+          # flags from Android.mk LOCAL_CFLAGS
+          FL=$(sed -n 's/.*LOCAL_CFLAGS *[+:]*= *//p' $L/Android.mk | tr '\n' ' ')
+          echo "CFLAGS from mk: $FL"
+          SRCS=$(sed -n '/LOCAL_SRC_FILES/,/^$/p' $L/Android.mk | grep -o '[A-Za-z0-9_/]*\.c' | sed "s#^#$L/#")
+          echo "SRCS: $SRCS"
+          # stub libcutils for linking (the device provides the real one)
+          echo 'int property_get(const char*k,char*v,const char*d){return 0;} int property_set(const char*k,const char*v){return 0;}' > /tmp/stub.c
+          $CC -shared -o /tmp/libcutils.so /tmp/stub.c -Wl,-soname,libcutils.so
+          $CC -shared -fPIC -O2 -Wno-error -w $FL $INC -o /tmp/libbt-aic.so $SRCS -L/tmp -lcutils -llog -Wl,-soname,libbt-aic.so -Wl,--no-undefined 2>&1 | tail -60
+          file /tmp/libbt-aic.so; sha256sum /tmp/libbt-aic.so
+          $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d /tmp/libbt-aic.so | grep NEEDED
+          strings /tmp/libbt-aic.so | grep -i -E "BT_ANDROID|libbt-vendor_uart Version" | head
+          cp $L/../vendor/etc/bluetooth/aicbt.conf /tmp/aicbt.conf 2>/dev/null || find /tmp/aic/src/libbt-vendor -name aicbt.conf -exec cp {} /tmp/aicbt.conf \;
+      - name: Publish to branch onn-bt-bin
+        run: |
+          cd /tmp && rm -rf bin && mkdir bin && cd bin && git init -q && git checkout -q -b onn-bt-bin
+          cp /tmp/libbt-aic.so /tmp/aicbt.conf . && sha256sum * > SHA256
+          git -c user.name=ci -c user.email=ci@salahos.com add . && git -c user.name=ci -c user.email=ci@salahos.com commit -q -m "libbt-aic from radxa-pkg/aic8800 5a7b23b, $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" onn-bt-bin

@@ -4,6 +4,8 @@ on:
   push:
     paths: ['overlay/**', '.github/workflows/build-overlay.yml']
     branches-ignore: [main]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,3 +29,9 @@ jobs:
         with:
           name: onn-brightness-overlay
           path: overlay/onn-brightness/SalahOSBrightnessOverlay.apk
+      - name: Publish to branch onn-overlay-bin
+        run: |
+          cp overlay/onn-brightness/SalahOSBrightnessOverlay.apk /tmp/ && cd /tmp && rm -rf bin && mkdir bin && cd bin
+          git init -q && git checkout -q -b onn-overlay-bin && cp /tmp/SalahOSBrightnessOverlay.apk . && sha256sum *.apk > SHA256
+          git -c user.name=ci -c user.email=ci@salahos.com add . && git -c user.name=ci -c user.email=ci@salahos.com commit -q -m "overlay from $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" onn-overlay-bin

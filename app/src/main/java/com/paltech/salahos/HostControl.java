@@ -138,6 +138,25 @@ public class HostControl {
                 act.getWindow().setAttributes(lp);
             }
         });
+        /* Android's own brightness follows the frame's too, so a boot does not light the screen at the system's level
+           and then dim it to the frame's when the app opens (the Onn dimmed twice, 11 Dec). */
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (android.os.Build.VERSION.SDK_INT < 28 || !FrameWifi.isOwner(act)) return;
+                    android.content.ContentResolver cr = act.getContentResolver();
+                    float f = Math.max(0.05f, Math.min(1f, pct / 100f));
+                    String want = String.valueOf(Math.round(1 + f * 254));
+                    String have = android.provider.Settings.System.getString(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS);
+                    String mode = android.provider.Settings.System.getString(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE);
+                    if (want.equals(have) && "0".equals(mode)) return;
+                    DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                    ComponentName me = new ComponentName(act, Admin.class);
+                    dpm.setSystemSetting(me, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, "0");
+                    dpm.setSystemSetting(me, android.provider.Settings.System.SCREEN_BRIGHTNESS, want);
+                } catch (Throwable t) { Log.w(TAG, "system brightness: " + t); }
+            }
+        }).start();
     }
 
     /* A new or reset device starts at full volume: the adhan is meant to be heard across the home.

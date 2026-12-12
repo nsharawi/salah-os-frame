@@ -32,9 +32,7 @@
      stretched the small picture up to 18x and it looked pixelated; resized every frame it was sharp but laggy
      (Dean, 11 Dec). The 55% point stays where it was. */
   #stage.overlay .logo { flex: none; }
-  /* Two animations: the scale alone runs on the GPU (a transform in the same animation as a size would not), and
-     the size steps on its own. */
-  #stage.overlay.go .logo { animation: walkInScale calc(var(--t) * 2s) calc(var(--t) * 1s) linear both, walkInBase calc(var(--t) * 2s) calc(var(--t) * 1s) linear both; }
+  #stage.overlay.go .logo { animation: none; }   /* grown by grow() below */
   .overlay.go .fade-white { animation: fadeIn calc(var(--t) * .9s) calc(var(--t) * 1.6s) ease-in both, fadeOut calc(var(--t) * .5s) calc(var(--t) * 2.5s) ease-in-out forwards; }
   /* half a second before the doorway fills the screen, its light dissolves and the next screen is seen through it */
   .overlay.go .fill { animation: fadeOut calc(var(--t) * .5s) calc(var(--t) * 2.5s) ease-in-out forwards; }
@@ -54,8 +52,6 @@
 
   @keyframes logoIn { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
   @keyframes walkIn { 0% { transform: scale(1.000); } 10% { transform: scale(1.104); } 20% { transform: scale(1.233); } 30% { transform: scale(1.395); } 40% { transform: scale(1.607); } 50% { transform: scale(1.895); } 60% { transform: scale(2.308); } 65% { transform: scale(2.590); } 70% { transform: scale(2.951); } 75% { transform: scale(3.429); } 80% { transform: scale(4.091); } 84% { transform: scale(4.839); } 88% { transform: scale(5.921); } 91% { transform: scale(7.115); } 94% { transform: scale(8.911); } 96% { transform: scale(10.714); } 98% { transform: scale(13.433); } 100% { transform: scale(18.000); } }
-  @keyframes walkInScale { 0% { transform: scale(1.0000); } 10% { transform: scale(1.1040); } 20% { transform: scale(1.2330); } 30% { transform: scale(1.3950); } 40% { transform: scale(1.6070); } 50% { transform: scale(1.8950); } 59.99% { transform: scale(2.3080); } 60% { transform: scale(1.0000); } 65% { transform: scale(1.1222); } 70% { transform: scale(1.2786); } 75% { transform: scale(1.4857); } 80% { transform: scale(1.7725); } 84% { transform: scale(2.0966); } 87.99% { transform: scale(2.5654); } 88% { transform: scale(1.0000); } 91% { transform: scale(1.2017); } 94% { transform: scale(1.5050); } 96% { transform: scale(1.8095); } 98% { transform: scale(2.2687); } 100% { transform: scale(3.0400); } }
-  @keyframes walkInBase { 0% { height: 57.07vh; top: -4.060vh; } 59.99% { height: 57.07vh; top: -4.060vh; } 60% { height: 131.72vh; top: -7.792vh; } 87.99% { height: 131.72vh; top: -7.792vh; } 88% { height: 337.91vh; top: -18.102vh; } 100% { height: 337.91vh; top: -18.102vh; } }
   @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes fadeOut { to { opacity: 0; } }
   @keyframes whiteHold { 0% { opacity: 0; } 20% { opacity: 1; } 45% { opacity: 1; } 100% { opacity: 0; } }
@@ -141,6 +137,34 @@
     stage.classList.remove('go');
     void stage.offsetWidth;
     stage.classList.add('go');
+    if (overlay) grow();
+  }
+
+  /* The walk-in arch, in the app (overlay=1). It follows the same curve as @keyframes walkIn, driven here so that a
+     resize and its matching scale land in the same frame: it grows by transform (cheap), and is laid out again at its
+     real size twice on the way (x2.3, x5.9), so it is never a picture stretched more than about 3x. Scaled all the
+     way, the Onn's WebView 106 stretched it up to 18x and it looked pixelated; resized every frame it lagged; as two
+     CSS animations the two halves drifted a frame apart and flickered (Dean, 11 Dec). */
+  const CURVE = [[0,1],[10,1.104],[20,1.233],[30,1.395],[40,1.607],[50,1.895],[60,2.308],[65,2.590],[70,2.951],
+    [75,3.429],[80,4.091],[84,4.839],[88,5.921],[91,7.115],[94,8.911],[96,10.714],[98,13.433],[100,18]];
+  const STEPS = [[60,2.308],[88,5.921]];
+  const scaleAt = pc => { for (let i = 1; i < CURVE.length; i++) if (pc <= CURVE[i][0]) {
+      const [a, sa] = CURVE[i - 1], [b, sb] = CURVE[i]; return sa + (sb - sa) * (pc - a) / (b - a); } return 18; };
+  let growBase = 0;
+  window.walkAt = function (ms) {   /* the arch at ms after walk() began */
+    const logo = stage.querySelector('.logo');
+    const pc = Math.max(0, Math.min(100, (ms - 1000 * t) / (20 * t)));
+    let B = 1; STEPS.forEach(([p, b]) => { if (pc >= p) B = b; });
+    if (B !== growBase) { growBase = B;
+      logo.style.height = (57.07 * B).toFixed(3) + 'vh'; logo.style.top = (-4.06 - 2.8535 * (B - 1)).toFixed(3) + 'vh'; }
+    logo.style.transform = 'scale(' + (scaleAt(pc) / B).toFixed(5) + ')';
+    return pc;
+  };
+  function grow() {
+    growBase = 0; const t0 = performance.now();
+    const step = () => { if (!stage.classList.contains('go')) return;
+      if (walkAt(performance.now() - t0) < 100) requestAnimationFrame(step); };
+    walkAt(0); requestAnimationFrame(step);
   }
 
   // The shine: the word dims from white to grey (0.5 s, only straight after the power-on logo), then a band of

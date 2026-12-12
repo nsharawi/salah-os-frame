@@ -229,6 +229,50 @@ public class HostControl {
         } catch (Exception e) { return false; }
     }
 
+    /* ---- Settings, System, Storage and the gear's dot (js/settings.js) ---- */
+
+    private String storageJson = ""; private long storageAt = 0;
+
+    /** The device's own storage in bytes: total and free, what the kept Quran recitations and Salah OS (app and its data)
+        take; the rest is Android itself. Worked out at most once a minute (it walks the files). */
+    @JavascriptInterface
+    public synchronized String storage() {
+        long now = SystemClock.elapsedRealtime();
+        if (storageJson.length() > 0 && now - storageAt < 60000) return storageJson;
+        JSONObject o = new JSONObject();
+        try {
+            android.os.StatFs fs = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+            o.put("total", fs.getTotalBytes());
+            o.put("free", fs.getAvailableBytes());
+            o.put("quran", quran.bytes());
+            long app = 0;
+            try { app += new File(act.getApplicationInfo().sourceDir).length(); } catch (Throwable ignored) { }
+            try { app += QuranStore.du(new File(act.getApplicationInfo().dataDir)); } catch (Throwable ignored) { }
+            o.put("app", app);
+        } catch (Throwable ignored) { }
+        storageJson = o.toString(); storageAt = now;
+        return storageJson;
+    }
+
+    /** The connection, for the gear's dot: wifi (Wi-Fi switched on), on (joined a Wi-Fi network),
+        net (Android has checked that the internet answers through it). */
+    @JavascriptInterface
+    public String netState() {
+        boolean wifiOn = false, joined = false, net = false;
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) act.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            wifiOn = wm != null && wm.isWifiEnabled();
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) act.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network n = cm == null ? null : cm.getActiveNetwork();
+            android.net.NetworkCapabilities c = n == null ? null : cm.getNetworkCapabilities(n);
+            if (c != null) {
+                joined = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET);
+                net = c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            }
+        } catch (Throwable ignored) { }
+        return "{\"wifi\":" + wifiOn + ",\"on\":" + joined + ",\"net\":" + net + "}";
+    }
+
     /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */
 
     /** Starts or stops the live screen. */

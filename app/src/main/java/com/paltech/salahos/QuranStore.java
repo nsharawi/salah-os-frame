@@ -94,6 +94,20 @@ final class QuranStore {
         catch (Throwable t) { return 0; }
     }
 
+    /** Bytes the kept recitations take, on every volume (Settings, System, Storage). */
+    long bytes() {
+        long n = 0;
+        for (File r : roots()) n += du(r);
+        return n;
+    }
+    static long du(File f) {
+        if (f == null) return 0;
+        if (f.isFile()) return f.length();
+        File[] k = f.listFiles(); long n = 0;
+        if (k != null) for (File x : k) n += du(x);
+        return n;
+    }
+
     /** The volume for a new file of this size: the frame first, then a card; null when none has room. */
     private File target(long size) {
         File[] r = roots();

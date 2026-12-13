@@ -96,6 +96,25 @@ class BtOut {
                 }
             }
         }, f);
+        /* Android's pairing question, for a pairing this frame asked for. A privileged app (the MWE image installs
+           Salah OS in priv-app with BLUETOOTH_PRIVILEGED allowed) answers it here, before Settings shows its box:
+           the broadcast is ordered, so taking it stops the box. Otherwise NavAccess presses Pair on the box. */
+        IntentFilter pf = new IntentFilter(BluetoothDevice.ACTION_PAIRING_REQUEST);
+        pf.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY - 1);
+        ctx.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                try {
+                    BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                    if (d == null || System.currentTimeMillis() > pairUntil || !d.getAddress().equals(bonding)) return;
+                    if (c.checkSelfPermission("android.permission.BLUETOOTH_PRIVILEGED") != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+                    int v = i.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1);
+                    if (v == BluetoothDevice.PAIRING_VARIANT_PIN) { d.setPin("0000".getBytes()); }
+                    else d.setPairingConfirmation(true);
+                    if (isOrderedBroadcast()) abortBroadcast();
+                    Log.i(TAG, "paired without the box (variant " + v + ")");
+                } catch (Throwable t) { Log.w(TAG, "pairing request: " + t); }
+            }
+        }, pf);
     }
 
     /** a speaker, headphones or anything that plays sound (an Echo says Audio/Video) */

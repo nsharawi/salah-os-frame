@@ -46,6 +46,7 @@ class CastOut {
     private static final String NS_BEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
     private static final String NS_RECV = "urn:x-cast:com.google.cast.receiver";
     private static final String NS_MEDIA = "urn:x-cast:com.google.cast.media";
+    private static final String NS_MZ = "urn:x-cast:com.google.cast.multizone";
     private static final long CHIME_MS = 1800;   /* the speaker's launch chime is over by then */
 
     static final class Dev { String id, name, model, host; int port; boolean group; long seen; }
@@ -132,7 +133,7 @@ class CastOut {
         /* only speakers and displays that play sound: a TV or Chromecast plays too, so all are listed */
         devs.put(d.id, d);
         String picked = prefs.getString("castId", "");
-        if (picked.equals(d.id)) prefs.edit().putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).apply();
+        if (picked.equals(d.id)) prefs.edit().putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).putBoolean("castGroup", d.group).apply();
     }
 
     String list() {
@@ -150,7 +151,7 @@ class CastOut {
     void pick(String id) {
         Dev d = id == null ? null : devs.get(id);
         SharedPreferences.Editor e = prefs.edit().putString("castId", id == null ? "" : id);
-        if (d != null) e.putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name);
+        if (d != null) e.putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).putBoolean("castGroup", d.group);
         e.apply();
         if (id != null && !id.isEmpty()) scan();
     }
@@ -162,7 +163,7 @@ class CastOut {
         if (!id.equals(prefs.getString("castId", ""))) return null;
         String h = prefs.getString("castHost", "");
         if (h.isEmpty()) return null;
-        d = new Dev(); d.id = id; d.host = h; d.port = prefs.getInt("castPort", 8009); d.name = prefs.getString("castName", "");
+        d = new Dev(); d.id = id; d.host = h; d.port = prefs.getInt("castPort", 8009); d.name = prefs.getString("castName", ""); d.group = prefs.getBoolean("castGroup", false);
         return d;
     }
 
@@ -221,12 +222,30 @@ class CastOut {
         } });
     }
 
+    /** a member muted by an app that was stopped mid-launch: give it its sound back */
+    private void unmuteLeftovers() {
+        String left = prefs.getString("castMutedMembers", "");
+        if (left.isEmpty()) return;
+        prefs.edit().remove("castMutedMembers").apply();
+        for (String hp : left.split(",")) { int c = hp.lastIndexOf(':'); if (c > 0) try { unmuteAt(hp.substring(0, c), Integer.parseInt(hp.substring(c + 1))); } catch (Exception ignored) { } }
+    }
+
+    private void unmuteAt(final String host, final int port) {
+        new Thread(new Runnable() { @Override public void run() {
+            Dev d = new Dev(); d.host = host; d.port = port;
+            try (Link l = new Link(d)) { l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 4).put("volume", new JSONObject().put("muted", false))); }
+            catch (Exception e) { Log.w(TAG, "unmute " + host, e); }
+        } }, "cast-unmute").start();
+    }
+
     /** One connection to a speaker: TLS, then CastMessage frames. */
     private static final class Link implements AutoCloseable {
         final SSLSocket sock; final DataInputStream in; final OutputStream out;
+        final String host; final int port;
         static final String SRC = "sender-salahos";
 
         Link(Dev d) throws Exception {
+            host = d.host; port = d.port;
             SSLContext sc = SSLContext.getInstance("TLS");
             /* Cast devices use their own certificates, not a public authority's: the link is still encrypted */
             sc.init(null, new TrustManager[]{ new X509TrustManager() {
@@ -301,6 +320,10 @@ class CastOut {
            already running takes a new sound). So when the app isn't running yet, the speaker is muted for the launch and
            unmuted just before the sound loads, once the chime is over. muteHeld: muted by us and not yet given back. */
         volatile boolean muteHeld; boolean wasMuted, launched; long launchAt, linkAt;
+        /* A group launches the app on every speaker in it and each one chimes, so each member is muted too, over its
+           own link (the group's mute doesn't reach the chime). Members come from the group's multizone status. */
+        boolean mzAsked, mzDone, launchWait; final java.util.List<Dev> members = new java.util.ArrayList<>();
+        final java.util.List<Link> mutedLinks = new java.util.ArrayList<>();
         int req = 10; long quietSince = 0;
         final Object ready = new Object();
 
@@ -341,7 +364,8 @@ class CastOut {
         }
 
         private void launch(boolean mute) throws Exception {
-            launched = true;
+            launched = true; launchWait = false;
+            if (mute) muteMembers();
             if (mute) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
             launchAt = System.currentTimeMillis();
             link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", ++req).put("appId", APP));
@@ -356,7 +380,53 @@ class CastOut {
                 JSONObject v = new JSONObject().put("muted", false);
                 link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", v));
             } catch (Exception ignored) { }
+            unmuteMembers();
             muteHeld = false; prefs.edit().remove("castMutedBy").apply();
+        }
+
+        /** mutes every member of a group that isn't muted already (the owner's own mute is left alone); up to ~1.5 s */
+        private void muteMembers() {
+            if (members.isEmpty()) return;
+            final java.util.List<Thread> ts = new java.util.ArrayList<>();
+            StringBuilder ids = new StringBuilder();
+            for (final Dev m : members) {
+                ids.append(m.host).append(':').append(m.port).append(',');
+                Thread t = new Thread(new Runnable() { @Override public void run() {
+                    Link l = null;
+                    try {
+                        l = new Link(m);
+                        l.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", 1));
+                        boolean ownMute = false;
+                        for (int i = 0; i < 3; i++) {
+                            String[] r = l.read(); if (r == null) break;
+                            JSONObject j = new JSONObject(r[2]);
+                            if (!"RECEIVER_STATUS".equals(j.optString("type"))) continue;
+                            JSONObject st = j.optJSONObject("status"); JSONObject v = st == null ? null : st.optJSONObject("volume");
+                            ownMute = v != null && v.optBoolean("muted", false); break;
+                        }
+                        if (ownMute) { l.close(); return; }
+                        l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 2).put("volume", new JSONObject().put("muted", true)));
+                        synchronized (mutedLinks) { mutedLinks.add(l); }
+                    } catch (Exception e) { Log.w(TAG, "member mute " + m.name, e); if (l != null) l.close(); }
+                } }, "cast-mute");
+                ts.add(t); t.start();
+            }
+            prefs.edit().putString("castMutedMembers", ids.toString()).apply();
+            long end = System.currentTimeMillis() + 1500;
+            for (Thread t : ts) try { t.join(Math.max(1, end - System.currentTimeMillis())); } catch (InterruptedException ignored) { }
+        }
+
+        /** gives every muted member its sound back and lets their links go */
+        private void unmuteMembers() {
+            final java.util.List<Link> ls;
+            synchronized (mutedLinks) { ls = new java.util.ArrayList<>(mutedLinks); mutedLinks.clear(); }
+            if (ls.isEmpty() && members.isEmpty()) return;
+            for (Link l : ls) {
+                try { l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 3).put("volume", new JSONObject().put("muted", false))); }
+                catch (Exception e) { Log.w(TAG, "member unmute", e); unmuteAt(l.host, l.port); }
+                l.close();
+            }
+            prefs.edit().remove("castMutedMembers").apply();
         }
 
         void setVol(double lv) {
@@ -416,6 +486,7 @@ class CastOut {
                 try {
                     if (sid != null) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "STOP").put("requestId", 99999).put("sessionId", sid));
                     if (mh) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99997).put("volume", new JSONObject().put("muted", false)));   /* never leave it muted */
+                    if (mh) unmuteMembers();
                     if (b >= 0) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99998).put("volume", new JSONObject().put("level", b)));
                 } catch (Exception ignored) { }
                 l.close();
@@ -432,8 +503,11 @@ class CastOut {
                 link = new Link(d);
                 link.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req));
                 linkAt = System.currentTimeMillis();
+                unmuteLeftovers();
+                if (dev.group) { mzAsked = true; link.send("receiver-0", NS_MZ, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req)); }
                 while (alive) {
                     long now = System.currentTimeMillis();
+                    if (launchWait && (mzDone || now - linkAt > 1500)) launch(true);   /* a group: its members are known (or never told) */
                     if (!launched && transport == null && now - linkAt > 2000) launch(false);   /* no status came: launch as before */
                     if (now - beat > 5000) { beat = now; link.send("receiver-0", NS_BEAT, new JSONObject().put("type", "PING")); }
                     boolean busy = "playing".equals(st) || "buffering".equals(st) || "connecting".equals(st);
@@ -464,8 +538,18 @@ class CastOut {
                             }
                         }
                         if (transport != null && !ours && apps != null) { st = "ended"; break; }   /* someone else took the speaker */
-                        if (!ours && !launched) launch(volDone && !wasMuted);   /* not running yet: launch it (muted, for no chime) */
+                        if (!ours && !launched && !launchWait) {   /* not running yet: launch it (muted, for no chime) */
+                            if (volDone && !wasMuted && mzAsked && !mzDone) launchWait = true; else launch(volDone && !wasMuted);
+                        }
                         else if (ours && !launched) { launched = true; if (wantVol >= 0 && volDone) setVol(wantVol / 100.0); }   /* already running: no launch, no chime */
+                    } else if ("MULTIZONE_STATUS".equals(type) && !mzDone) {
+                        mzDone = true;
+                        JSONObject status = j.optJSONObject("status"); JSONArray ds = status == null ? null : status.optJSONArray("devices");
+                        if (ds != null) for (int k = 0; k < ds.length(); k++) {
+                            String did = ds.getJSONObject(k).optString("deviceId").replace("-", "").toLowerCase(java.util.Locale.ROOT);
+                            for (Dev mb : devs.values()) if (!mb.group && mb.host != null && mb.id.replace("-", "").toLowerCase(java.util.Locale.ROOT).equals(did)) { members.add(mb); break; }
+                        }
+                        Log.i(TAG, "group members " + members.size() + " of " + (ds == null ? 0 : ds.length()));
                     } else if ("MEDIA_STATUS".equals(type)) {
                         JSONArray a = j.optJSONArray("status");
                         if (a == null || a.length() == 0) continue;

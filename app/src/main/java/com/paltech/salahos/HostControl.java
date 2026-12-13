@@ -55,6 +55,8 @@ public class HostControl {
 
     /** Play on a Google Home / Nest speaker (see CastOut). */
     final CastOut cast;
+    /** Play on a Bluetooth speaker (see BtOut; classic Bluetooth frames only). */
+    final BtOut bt;
 
     /** The Quran recitations kept on the frame (see QuranStore). */
     final QuranStore quran;
@@ -112,6 +114,7 @@ public class HostControl {
         cast = new CastOut(a, prefs);
         remote = new RemoteServer(a, this, prefs);
         remote.resume();                                         /* a phone is paired: be there for it */
+        bt = new BtOut(a, prefs);
         if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
@@ -375,6 +378,32 @@ public class HostControl {
 
     @JavascriptInterface
     public void castStop() { if (trusted) cast.stop(); }
+
+    /* ---- Play on a Bluetooth speaker (js/cast.js). Connected, it is the frame's whole sound output. ---- */
+
+    /** true when this frame can play on a Bluetooth speaker (classic Bluetooth: the MWE, not the Onn). */
+    @JavascriptInterface
+    public boolean btOk() { return BtOut.ok(); }
+
+    /** Looks for speakers nearby for about 12 s. */
+    @JavascriptInterface
+    public void btScan() { if (trusted) bt.scan(); }
+
+    /** {ok, scanning, bonding, failed, paired: [{id, name, on}], found: [{id, name}]} */
+    @JavascriptInterface
+    public String btList() { return trusted ? bt.list() : "{}"; }
+
+    /** Pairs a speaker found nearby; paired, it is picked and connected. */
+    @JavascriptInterface
+    public void btPair(String id) { if (trusted) bt.pair(id); }
+
+    /** The Bluetooth speaker sound goes to; "" = none (the frame, or a Cast speaker). */
+    @JavascriptInterface
+    public void btPick(String id) { if (trusted) bt.pick(id == null ? "" : id); }
+
+    /** Forgets a paired speaker. */
+    @JavascriptInterface
+    public void btForget(String id) { if (trusted) bt.forget(id); }
 
     /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */
 

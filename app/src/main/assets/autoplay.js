@@ -5,7 +5,9 @@
    is passed on unchanged.
    The takeover belongs to that one file (Dec 2026: the Quran's player kept al-Fatiha's buffer, so al-Baqarah showed
    as playing with no sound): a new src, load(), the 'emptied' event, or play() with another file lets the element go
-   and it is a normal one again. A file too big to decode in memory (over 12 MB, about 12 minutes: a long surah or adhkar; Dec 2026, the MWE page crashed decoding al-Kahf whole) is not taken over: play()
+   and it is a normal one again. Before any of this, the app's key press (viaKey below) usually lets play() through.
+   A file too big to decode in memory (over 12 MB, about 12 minutes: a long surah or adhkar; Dec 2026, the MWE page
+   crashed decoding al-Kahf whole) is not taken over: play()
    is refused as before, and the page shows it paused until a tap. */
 (function () {
   if (window.__pfAutoplay) return; window.__pfAutoplay = 1;
@@ -74,12 +76,21 @@
         el.dispatchEvent(new Event('play')); el.dispatchEvent(new Event('playing'));
       }, function (e) { if (e !== err) note(name + ' failed ' + (e && (e.name || e.message) || e)); throw err; });
   }
+  /* First the frame app presses a harmless key (SalahFrame.soundGesture, app 1.0.237+): that is a real user activation,
+     so the same play() goes through and the element plays natively, at any length. Only if that is refused too is the
+     file decoded into Web Audio (up to MAX). */
+  function viaKey(el, e) {
+    var F = window.SalahFrame; if (!F || !F.soundGesture) return Promise.reject(e);
+    try { F.soundGesture(); } catch (x) { return Promise.reject(e); }
+    return new Promise(function (ok) { setTimeout(ok, 300); }).then(function () { return orig.call(el); })
+      .then(function () { note(String(el.currentSrc || el.src).split('?')[0].split('/').pop() + ' played after key'); });
+  }
   P.play = function () {
     var el = this, p;
     try { p = orig.call(el); } catch (e) { return Promise.reject(e); }
     return Promise.resolve(p).catch(function (e) {
       if (!e || e.name !== 'NotAllowedError') throw e;
-      return viaWebAudio(el, e);
+      return viaKey(el, e).catch(function (e2) { if (e2 && e2.name && e2.name !== 'NotAllowedError') throw e2; return viaWebAudio(el, e); });
     });
   };
 })();

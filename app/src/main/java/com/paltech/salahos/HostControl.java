@@ -214,11 +214,11 @@ public class HostControl {
     /** Back to the frame's own brightness (after the remote's screen cover). */
     void restoreBrightness() { applyBrightness(prefs.getInt("brightness", 70)); }
 
-    /** Restart, asked from a paired phone (RemoteServer checks the phone's key). */
-    void restartFromRemote() {
+    /** Restart ("reboot") or Power off ("shutdown"), asked from a paired phone (RemoteServer checks the phone's key). */
+    void powerFromRemote(String what) {
         boolean was = trusted;
         trusted = true;
-        try { hostAction("reboot"); } finally { trusted = was; }
+        try { hostAction(what); } finally { trusted = was; }
     }
 
     /* ---- The phone remote (RemoteServer). The Remote button opens a card with a QR code; the page sends its

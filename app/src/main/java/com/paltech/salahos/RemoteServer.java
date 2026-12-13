@@ -316,13 +316,18 @@ final class RemoteServer {
 
     /** The orders the page understands, and the two the app keeps for itself. */
     private static final java.util.Set<String> PAGE = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "vol", "bl", "fm", "nav", "app", "np", "spk"));
+            "vol", "bl", "fm", "nav", "app", "np", "spk", "key", "txt", "q", "ak", "al", "lock"));
+
+    /** The frame has a PIN: Restart and Power off stay on the frame (the remote page hides them too). */
+    private boolean pinned() { try { return new JSONObject(pageState).optBoolean("lock"); } catch (Throwable t) { return false; } }
 
     private String order(String body) {
         String cmd; Object v;
         try { JSONObject o = new JSONObject(body); cmd = o.optString("c"); v = o.opt("v"); } catch (Throwable t) { return "{\"error\":\"bad\"}"; }
         if ("screen".equals(cmd)) { cover("off".equals(v)); return "{\"ok\":true}"; }
-        if ("restart".equals(cmd)) { host.restartFromRemote(); return "{\"ok\":true}"; }
+        if ("restart".equals(cmd) || "power".equals(cmd)) {
+            if (pinned()) return "{\"error\":\"lock\"}";
+            host.powerFromRemote("power".equals(cmd) ? "shutdown" : "reboot"); return "{\"ok\":true}"; }
         if (!PAGE.contains(cmd)) return "{\"error\":\"order\"}";
         if (covered) cover(false);           /* any other order wakes the screen, so its result can be seen */
         final String js;

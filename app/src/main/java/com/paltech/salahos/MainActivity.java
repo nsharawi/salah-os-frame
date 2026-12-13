@@ -469,16 +469,19 @@ public class MainActivity extends Activity {
      * back to the screen it just left. So this waits for the network to be usable, and the screen
      * asks again every few seconds, so one call landing early costs nothing.
      */
-    /** A key press the page's sound can ride on: Cromite (the MWE's WebView) lets media play only after a user
-     *  activation, whatever setMediaPlaybackRequiresUserGesture says. A Shift press through the view's own input
-     *  is a trusted keydown (an activation) that the page ignores. autoplay.js asks for it when play() is refused,
-     *  so a scheduled adhkar, an order from the phone remote or a long surah plays natively instead of being decoded. */
+    /** A touch the page's sound can ride on: Cromite (the MWE's WebView) lets media play only after a user activation,
+     *  whatever setMediaPlaybackRequiresUserGesture says. A tap through the view's own input at its top-left pixel is a
+     *  trusted activation; autoplay.js swallows that tap's events, so the page never acts on it. autoplay.js asks for it
+     *  when play() is refused, so a scheduled adhkar, an order from the phone remote or a long surah plays natively.
+     *  (A Shift key press was tried first, 13 Dec: modifier keys are not an activation, and it never reached the page.) */
     void soundGesture() {
         runOnUiThread(() -> { try {
             View v = engine != null ? engine.view() : null; if (v == null) return;
             long t = android.os.SystemClock.uptimeMillis();
-            v.dispatchKeyEvent(new android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_SHIFT_LEFT, 0));
-            v.dispatchKeyEvent(new android.view.KeyEvent(t, t + 20, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_SHIFT_LEFT, 0));
+            android.view.MotionEvent d = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 1f, 1f, 0);
+            android.view.MotionEvent u = android.view.MotionEvent.obtain(t, t + 30, android.view.MotionEvent.ACTION_UP, 1f, 1f, 0);
+            d.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN); u.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            v.dispatchTouchEvent(d); v.dispatchTouchEvent(u); d.recycle(); u.recycle();
         } catch (Throwable ignored) { } });
     }
 

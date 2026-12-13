@@ -57,6 +57,7 @@ class RaopOut implements SpeakerOut {
     private static final String TYPE = "_raop._tcp";
     private static final int FPP = 352;                       /* frames a packet */
     private static final int LATENCY = 22050 + Pcm.RATE;      /* frames between sending and hearing */
+    private static final int AHEAD = Pcm.RATE / 4;             /* packets leave this far ahead of their time: a busy moment on the frame doesn't reach the speaker */
 
     static final class Dev { String id, name, model, host; int port; Map<String, String> txt = new HashMap<>(); long seen; }
 
@@ -328,7 +329,7 @@ class RaopOut implements SpeakerOut {
         /** where the listener is in item it, in seconds */
         double pos(Item it) {
             if (it.headAt < 0) return it.pos0;
-            long heard = head - LATENCY - it.headAt;
+            long heard = head - AHEAD - LATENCY - it.headAt;
             if (it.endAt >= 0) heard = Math.min(heard, it.endAt - it.headAt);
             return it.pos0 + Math.max(0, heard) / (double) Pcm.RATE;
         }
@@ -345,7 +346,7 @@ class RaopOut implements SpeakerOut {
             else if (it == null) st = "connecting";
             else {
                 du = it.dur; p = paused ? pausedPos : pos(it);
-                long heardHead = head - LATENCY;
+                long heardHead = head - AHEAD - LATENCY;
                 if (it.failed) st = "error";
                 else if (paused) st = "paused";
                 else if (it.endAt >= 0 && heardHead >= it.endAt) st = "ended";
@@ -362,6 +363,7 @@ class RaopOut implements SpeakerOut {
                 Dev d = null;
                 for (int i = 0; i < 16 && d == null && alive; i++) { d = where(id); if (d == null) Thread.sleep(250); }
                 if (d == null) throw new IOException("speaker not found");
+                WifiHold.on(); held = true;
                 open(d);
                 stream();
             } catch (Exception e) {
@@ -370,6 +372,8 @@ class RaopOut implements SpeakerOut {
                 alive = false;
                 if (conn == this && err == null) conn = null;
                 shut();
+                if (held) { held = false; WifiHold.off(); }
+                if (resends > 0) Log.i(TAG, "resent " + resends + " packets, " + lates + " late sends");
             }
         }
 
@@ -571,6 +575,7 @@ class RaopOut implements SpeakerOut {
                         for (int i = 0; i < n && i < 64; i++) {
                             byte[] pk; synchronized (backlog) { pk = backlog.get((lost + i) & 0xFFFF); }
                             if (pk == null) continue;
+                            resends++;
                             byte[] r = new byte[4 + pk.length]; r[0] = (byte) 0x80; r[1] = (byte) 0xD6; r[2] = pk[2]; r[3] = pk[3];
                             System.arraycopy(pk, 0, r, 4, pk.length);
                             control.send(new DatagramPacket(r, r.length, p.getAddress(), p.getPort()));
@@ -645,13 +650,16 @@ class RaopOut implements SpeakerOut {
                 boolean busy = c2 != null && (c2.endAt < 0 || head - LATENCY < c2.endAt);
                 if (busy || !silent) quietSince = 0; else if (quietSince == 0) quietSince = System.currentTimeMillis(); else if (System.currentTimeMillis() - quietSince > 15000) break;
                 /* real time: sleep until this packet is due */
-                long due = startNs + head * 1_000_000_000L / Pcm.RATE, wait = due - System.nanoTime();
+                long due = startNs + (head - AHEAD) * 1_000_000_000L / Pcm.RATE, wait = due - System.nanoTime();
                 if (wait > 0) Thread.sleep(wait / 1_000_000, (int) (wait % 1_000_000));
-                else if (wait < -500_000_000L) startNs = System.nanoTime() - head * 1_000_000_000L / Pcm.RATE;   /* far behind (the frame was busy): don't rush */
+                else if (wait < -250_000_000L) lates++;
+                if (wait < -500_000_000L) startNs = System.nanoTime() - (head - AHEAD) * 1_000_000_000L / Pcm.RATE;   /* far behind (the frame was busy): don't rush */
             }
         }
 
         private final byte[] scratch = new byte[FPP * 4];
+        private boolean held;
+        private volatile int resends, lates;
 
         private void send(byte[] pcm) throws Exception {
             if (alac) pcm = alacRaw(pcm, FPP);

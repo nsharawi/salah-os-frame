@@ -70,6 +70,11 @@ final class MediaRelay {
     }
 
     private void serve(Socket c) {
+        WifiHold.on();
+        try { serve1(c); } finally { WifiHold.off(); }
+    }
+
+    private void serve1(Socket c) {
         try (Socket s = c) {
             s.setSoTimeout(15000);
             InputStream in = s.getInputStream();

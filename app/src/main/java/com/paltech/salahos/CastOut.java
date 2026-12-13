@@ -38,7 +38,7 @@ import javax.net.ssl.X509TrustManager;
  * falls back to the frame's own speaker when it says "error". The speaker's own volume is set for the sound and put
  * back afterwards, so the owner's music volume is left as it was.
  */
-class CastOut {
+class CastOut implements SpeakerOut {
     private static final String TAG = "SalahCast";
     private static final String TYPE = "_googlecast._tcp";
     private static final String APP = "CC1AD845";   /* Default Media Receiver */
@@ -76,7 +76,7 @@ class CastOut {
         mlock = null;
     }
 
-    synchronized void scan() {
+    public synchronized void scan() {
         h.removeCallbacks(stopScan); h.postDelayed(stopScan, 20000);
         try {
             if (nsd == null) nsd = (NsdManager) ctx.getSystemService(Context.NSD_SERVICE);
@@ -134,19 +134,20 @@ class CastOut {
         if (picked.equals(d.id)) prefs.edit().putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).apply();
     }
 
-    String list() {
-        JSONArray a = new JSONArray();
+    /** every id that isn't another kind's (Sonos / DLNA "upnp:", AirPlay "ap:") is a Cast speaker's */
+    public boolean owns(String id) { return id != null && !id.startsWith(UpnpOut.P) && !id.startsWith(RaopOut.P); }
+
+    public void collect(JSONArray a) {
         try {
             for (Dev d : devs.values()) {
                 JSONObject o = new JSONObject();
-                o.put("id", d.id); o.put("name", d.name); o.put("model", d.group ? "" : d.model); o.put("group", d.group ? 1 : 0);
+                o.put("id", d.id); o.put("name", d.name); o.put("model", d.group ? "" : d.model); o.put("group", d.group ? 1 : 0); o.put("kind", "cast");
                 a.put(o);
             }
         } catch (Exception ignored) { }
-        return a.toString();
     }
 
-    void pick(String id) {
+    public void pick(String id) {
         Dev d = id == null ? null : devs.get(id);
         SharedPreferences.Editor e = prefs.edit().putString("castId", id == null ? "" : id);
         if (d != null) e.putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name);
@@ -177,7 +178,7 @@ class CastOut {
     private volatile int tok;
 
     /** Starts url on the speaker from start (s); next = the sound that follows (or ""); vol 0-100, -1 leaves it. */
-    int play(final String id, final String url, final String title, final int vol, final double start, final String next) {
+    public int play(final String id, final String url, final String title, final int vol, final double start, final String next) {
         scan();
         final int t = ++tok;
         Conn c0 = conn;
@@ -188,29 +189,29 @@ class CastOut {
     }
 
     /** Pauses the sound playing (the session stays open for a while). */
-    void pause() { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() { c.media("PAUSE", null); } }); }
+    public void pause() { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() { c.media("PAUSE", null); } }); }
 
     /** Carries on after pause(). */
-    void resume() { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() { c.media("PLAY", null); } }); }
+    public void resume() { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() { c.media("PLAY", null); } }); }
 
-    void seek(final double sec) { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() {
+    public void seek(final double sec) { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() {
         try { c.media("SEEK", new JSONObject().put("currentTime", Math.max(0, sec)).put("resumeState", "PLAYBACK_START")); } catch (Exception ignored) { } } }); }
 
-    void rate(final double r) { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() {
+    public void rate(final double r) { final Conn c = conn; if (c != null) work.execute(new Runnable() { @Override public void run() {
         try { c.media("SET_PLAYBACK_RATE", new JSONObject().put("playbackRate", Math.max(.5, Math.min(2, r)))); } catch (Exception ignored) { } } }); }
 
     /** Ends whatever plays and closes the receiver app now. */
-    void stop() { ++tok; Conn c = conn; conn = null; if (c != null) c.close(true); }   /* the page gave up on it (it plays on the frame now): nothing queued or retried may start it on the speaker after this */
+    public void stop() { ++tok; Conn c = conn; conn = null; if (c != null) c.close(true); }   /* the page gave up on it (it plays on the frame now): nothing queued or retried may start it on the speaker after this */
 
     /** {"tok":n,"st":"connecting|buffering|playing|paused|ended|error|idle","pos":s,"at":ms,"rate":r,"dur":s} */
-    String state() {
+    public String state() {
         Conn c = conn;
         if (c == null) return "{\"tok\":" + tok + ",\"st\":\"idle\"}";
         return "{\"tok\":" + c.tok + ",\"st\":\"" + c.st + "\",\"pos\":" + c.pos + ",\"at\":" + c.posAt + ",\"rate\":" + c.rate + ",\"dur\":" + c.dur + "}";
     }
 
     /** Sets the speaker's volume now (Settings slider): on the open connection, or by a short one. */
-    void volume(final String id, final int vol) {
+    public void volume(final String id, final int vol) {
         Conn c = conn;
         if (c != null && c.alive && c.dev.id.equals(id)) { c.setVol(vol / 100.0); c.before = -1; return; }   /* the owner's own choice now: not put back */
         work.execute(new Runnable() { @Override public void run() {

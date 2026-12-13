@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
-import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.MulticastSocket;
@@ -140,16 +139,11 @@ class TvBrands {
 
     private static String get(String u) throws IOException { return http("GET", u); }
 
+    /* plain http on the home network: over a socket (LanHttp), since the app forbids cleartext HttpURLConnection */
     private static String http(String method, String u) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
-        c.setConnectTimeout(3000); c.setReadTimeout(4000); c.setRequestMethod(method);
-        if ("POST".equals(method)) { c.setDoOutput(true); c.getOutputStream().close(); }
-        int code = c.getResponseCode();
-        if (code >= 400) { c.disconnect(); throw new IOException("http " + code); }
-        InputStream in = c.getInputStream(); ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[4096]; int n;
-        while ((n = in.read(b)) > 0 && o.size() < 262144) o.write(b, 0, n);
-        in.close(); c.disconnect();
-        return o.toString("UTF-8");
+        LanHttp.Res r = LanHttp.req(method, u, null, "POST".equals(method) ? new byte[0] : null, 3000, 4000);
+        if (r.code >= 400) throw new IOException("http " + r.code);
+        return r.text();
     }
 
     /* ---------------- pairing ---------------- */

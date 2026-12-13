@@ -354,6 +354,10 @@ public class HostControl {
     @JavascriptInterface
     public void btPick(String id) { if (trusted) bt.pick(id == null ? "" : id); }
 
+    /** Bluetooth on or off. */
+    @JavascriptInterface
+    public void btEnable(boolean on) { if (trusted) bt.enable(on); }
+
     /** Forgets a paired speaker. */
     @JavascriptInterface
     public void btForget(String id) { if (trusted) bt.forget(id); }

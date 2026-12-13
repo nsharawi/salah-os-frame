@@ -81,8 +81,9 @@
      here, before the page sees them. Only if play() is refused even then is the file decoded into Web Audio (up to MAX). */
   var tapAt = -1e9;
   ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click'].forEach(function (t) {
-    addEventListener(t, function (e) { if (performance.now() - tapAt > 1500) return; var p = e.changedTouches ? e.changedTouches[0] : e;
-      if (p && p.clientX <= 4 && p.clientY <= 4) { e.stopImmediatePropagation(); if (t !== 'touchstart' && t !== 'touchend' && e.cancelable) e.preventDefault(); } }, true); });
+    addEventListener(t, function (e) { var p = e.changedTouches ? e.changedTouches[0] : e; if (!p) return;
+      /* the app's tap lands on pixel (1,1); a finger never hits the top-left 2 px, so that corner is always swallowed */
+      if ((p.clientX <= 2 && p.clientY <= 2) || (performance.now() - tapAt < 1500 && p.clientX <= 4 && p.clientY <= 4)) { e.stopImmediatePropagation(); if (t !== 'touchstart' && t !== 'touchend' && e.cancelable) e.preventDefault(); } }, true); });
   function viaKey(el, e) {
     var F = window.SalahFrame; if (!F || !F.soundGesture) return Promise.reject(e);
     tapAt = performance.now(); try { F.soundGesture(); } catch (x) { return Promise.reject(e); }

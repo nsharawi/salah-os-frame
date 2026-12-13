@@ -111,7 +111,6 @@ public class HostControl {
         quran = new QuranStore(a);
         cast = new CastOut(a, prefs);
         remote = new RemoteServer(a, this, prefs);
-        remote.resume();                                         /* a phone is paired: be there for it */
         if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
@@ -218,10 +217,11 @@ public class HostControl {
         try { hostAction(what); } finally { trusted = was; }
     }
 
-    /* ---- The phone remote (RemoteServer). The Remote button opens a card with a QR code; the page sends its
-       state with remoteState() whenever it changes, and carries out the phone's orders in PFRemote.run(). ---- */
+    /* ---- The phone remote (RemoteServer). The Remote button opens a card with a QR code; the page talks to the phone
+       over a direct WebRTC link (PFRemote in js/display.js), asks here for pairing, the key check and the orders the
+       app keeps (screen cover, restart, power), and carries out the rest itself. ---- */
 
-    /** Opens pairing: {ip, port, code, life, ssid, url}, or {error}. */
+    /** Opens pairing: {code, life, ssid}, or {error}. */
     @JavascriptInterface
     public String remoteOpen() { return trusted ? remote.open() : "{\"error\":\"trust\"}"; }
 
@@ -242,6 +242,22 @@ public class HostControl {
     /** Forget one phone by id, or "all". */
     @JavascriptInterface
     public void remoteForget(String id) { if (trusted && id != null) remote.forget(id); }
+
+    /** A phone sends the card's code: {key}, or {error: expired | wrong | rest}. */
+    @JavascriptInterface
+    public String remotePair(String code, String name) { return trusted ? remote.pair(code, name) : "{\"error\":\"trust\"}"; }
+
+    /** {id, name} of the paired phone with this key, or "". */
+    @JavascriptInterface
+    public String remoteWho(String key) { return trusted ? remote.whoJson(key) : ""; }
+
+    /** The orders the app keeps: screen on|off, wake, restart, power (refused with a PIN). */
+    @JavascriptInterface
+    public String remoteCmd(String c, String v) { return trusted ? remote.cmd(c, v) : "{\"error\":\"trust\"}"; }
+
+    /** {off, bl, vol, ssid}, added to the page's own state for the phone. */
+    @JavascriptInterface
+    public String remoteExtra() { return trusted ? remote.extra() : "{}"; }
 
     @JavascriptInterface
     public void setVolume(int pct) {

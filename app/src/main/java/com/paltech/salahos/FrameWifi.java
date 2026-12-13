@@ -87,6 +87,11 @@ final class FrameWifi {
         }
     }
 
+    /** The network the frame is on, or "" (the phone remote names it). */
+    static String ssid(Context ctx) {
+        try { WifiManager w = wm(ctx); return w == null ? "" : current(w); } catch (Throwable t) { return ""; }
+    }
+
     static String status(Context ctx) {
         ready(ctx);
         WifiManager w = wm(ctx);

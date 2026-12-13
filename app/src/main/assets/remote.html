@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5fafd">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Salah OS remote</title>
+<!--
+  The phone remote (Dean, Dec 2026). Served by the frame itself (RemoteServer.java) to a phone on the same Wi-Fi.
+  Material 3, Cairo, in the frame's own theme colours (sent with its state), light or dark as the phone is set,
+  English or Arabic as the frame is set. The phone keeps its key in localStorage; the first visit pairs with the
+  six-digit code the frame shows (in the QR link's #hash, or typed).
+-->
+<style>
+@font-face{font-family:"Cairo";src:url("/font.ttf") format("truetype");font-weight:200 1000;font-display:swap}
+:root{
+  /* teal, Material 3 Tonal Spot (BRAND_SCHEME); replaced by the frame's own scheme once it answers */
+  --primary:#06677f;--on-primary:#ffffff;--primary-container:#b6eaff;--on-primary-container:#004e60;
+  --secondary-container:#cfe6f1;--on-secondary-container:#344a52;
+  --surface:#f5fafd;--surface-container:#eaeff1;--surface-container-high:#e4e9ec;--surface-container-highest:#dee3e6;
+  --on-surface:#171c1f;--on-surface-variant:#40484c;--outline:#70787c;--outline-variant:#bfc8cc;--error:#ba1a1a;--on-error:#ffffff;
+  --ok:#2e7d32;
+}
+@media (prefers-color-scheme:dark){:root{
+  --primary:#88d1eb;--on-primary:#003543;--primary-container:#004e60;--on-primary-container:#b6eaff;
+  --secondary-container:#344a52;--on-secondary-container:#cfe6f1;
+  --surface:#0f1416;--surface-container:#1b2023;--surface-container-high:#252b2d;--surface-container-highest:#303638;
+  --on-surface:#dee3e6;--on-surface-variant:#bfc8cc;--outline:#8a9296;--outline-variant:#40484c;--error:#ffb4ab;--on-error:#690005;
+  --ok:#81c995;
+}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--surface);color:var(--on-surface);font-family:"Cairo",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{min-height:100vh;padding:env(safe-area-inset-top) 0 calc(16px + env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden]{display:none!important}
+.wrap{max-width:480px;margin:0 auto}
+/* top app bar */
+.top{display:flex;align-items:center;gap:12px;padding:12px 16px 8px;min-height:64px}
+.top h1{flex:1;margin:0;font-size:22px;line-height:28px;font-weight:600}
+.top small{display:flex;align-items:center;gap:6px;font-size:14px;line-height:20px;font-weight:500;color:var(--on-surface-variant)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.dot.off{background:var(--error)}
+/* cards */
+.card{background:var(--surface-container);border-radius:28px;margin:0 16px 12px;padding:16px}
+.lbl{font-size:14px;line-height:20px;font-weight:600;color:var(--on-surface-variant);margin:0 4px 8px}
+.row{display:flex;align-items:center;gap:16px;min-height:56px;padding:0 4px;font-size:16px;line-height:24px;font-weight:500;width:100%;text-align:start}
+.row .grow{flex:1;min-width:0}
+.row small{display:block;font-size:14px;line-height:20px;color:var(--on-surface-variant);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* now playing */
+.np{display:flex;gap:16px;align-items:center;background:var(--primary-container);color:var(--on-primary-container)}
+.np .art{width:56px;height:56px;border-radius:16px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
+.np b{display:block;font-size:16px;line-height:24px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.np span{display:block;font-size:14px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.np .t{flex:1;min-width:0}
+.fab{width:56px;height:56px;border-radius:16px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
+.ib{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;flex:none}
+/* slider (M3) */
+.sl{flex:1;position:relative;height:44px;touch-action:none;display:flex;align-items:center}
+.sl .tr{position:absolute;inset-inline:0;height:16px;border-radius:8px;background:var(--secondary-container);overflow:hidden}
+.sl .fi{position:absolute;inset-inline-start:0;top:0;bottom:0;background:var(--primary);border-radius:8px}
+.sl .hd{position:absolute;width:4px;height:44px;border-radius:2px;background:var(--primary);transform:translateX(-50%)}
+[dir=rtl] .sl .hd{transform:translateX(50%)}
+/* switch (M3, 52 x 32) */
+.sw{width:52px;height:32px;border-radius:16px;background:var(--surface-container-highest);border:2px solid var(--outline);position:relative;flex:none;transition:background .2s}
+.sw:after{content:"";position:absolute;inset-inline-start:6px;top:6px;width:16px;height:16px;border-radius:50%;background:var(--outline);transition:all .2s cubic-bezier(.2,0,0,1)}
+.sw.on{background:var(--primary);border-color:var(--primary)}
+.sw.on:after{inset-inline-start:22px;top:2px;width:24px;height:24px;background:var(--on-primary)}
+/* screen buttons, app tiles */
+.nav{display:flex;gap:8px}
+.nav button{flex:1;height:56px;border-radius:16px;background:var(--surface-container-highest);display:flex;align-items:center;justify-content:center;gap:4px;font-size:16px;font-weight:600}
+.nav button:active,.apps button:active{filter:brightness(.92)}
+.apps{display:flex;gap:8px}
+.apps button{flex:1;text-align:center;font-size:14px;line-height:20px;font-weight:600}
+.apps i{display:grid;place-items:center;height:64px;border-radius:20px;background:var(--primary);color:var(--on-primary);margin-bottom:4px}
+.out{display:flex;gap:8px}
+.out button{flex:1;height:48px;border-radius:24px;border:1px solid var(--outline);display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600;color:var(--primary)}
+.note{font-size:14px;line-height:20px;color:var(--on-surface-variant);margin:8px 4px 0}
+/* pairing */
+.pair{padding:48px 24px;text-align:center}
+.pair h2{font-size:28px;line-height:36px;font-weight:600;margin:16px 0 8px}
+.pair p{font-size:16px;line-height:24px;color:var(--on-surface-variant);margin:0 0 24px}
+.code{display:flex;justify-content:center;gap:8px;direction:ltr}
+.code input{width:44px;height:56px;border-radius:12px;border:1px solid var(--outline);background:var(--surface);color:var(--on-surface);font:600 24px "Cairo",sans-serif;text-align:center;outline:none}
+.code input:focus{border:2px solid var(--primary)}
+.err{color:var(--error);font-size:14px;min-height:20px;margin-top:12px}
+.logo{width:72px;height:72px;border-radius:24px;background:var(--primary-container);color:var(--on-primary-container);display:inline-grid;place-items:center}
+.logo svg{width:36px;height:36px}
+.btn{height:40px;padding:0 24px;border-radius:20px;background:var(--primary);color:var(--on-primary);font-size:14px;font-weight:600;margin-top:24px}
+/* sheet and dialog */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.32);z-index:5;display:flex;align-items:flex-end;justify-content:center}
+.scrim.mid{align-items:center}
+.sheet{background:var(--surface-container);width:100%;max-width:480px;border-radius:28px 28px 0 0;padding:8px 0 calc(16px + env(safe-area-inset-bottom));max-height:80vh;overflow:auto}
+.sheet:before{content:"";display:block;width:32px;height:4px;border-radius:2px;background:var(--on-surface-variant);opacity:.4;margin:14px auto 16px}
+.sheet h3,.dlg h3{font-size:22px;line-height:28px;font-weight:600;margin:0 24px 8px}
+.sheet .row{padding:0 24px;min-height:56px}
+.rad{width:20px;height:20px;border-radius:50%;border:2px solid var(--on-surface-variant);position:relative;flex:none}
+.rad.on{border-color:var(--primary)}
+.rad.on:after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--primary)}
+.dlg{background:var(--surface-container-high);border-radius:28px;padding:24px 0 16px;width:calc(100% - 48px);max-width:312px}
+.dlg p{margin:0 24px 16px;font-size:14px;line-height:20px;color:var(--on-surface-variant)}
+.acts{display:flex;justify-content:flex-end;gap:8px;padding:0 16px}
+.acts button{height:40px;padding:0 12px;border-radius:20px;color:var(--primary);font-size:14px;font-weight:600}
+.snack{position:fixed;inset-inline:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:448px;margin:0 auto;background:var(--on-surface);color:var(--surface);border-radius:4px;padding:14px 16px;font-size:14px;line-height:20px;z-index:9}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script>
+(function () {
+  'use strict';
+  var KEY = 'salah-remote-key', app = document.getElementById('app');
+  var S = null, lang = (navigator.language || '').slice(0, 2) === 'ar' ? 'ar' : 'en', online = true, fails = 0, hold = 0, sheet = null;
+
+  /* ---- words ---- */
+  var EN = { title: 'Salah OS frame', connected: 'Connected', on: 'Connected · {n}', lost: 'Can’t reach the frame', pairT: 'Use this phone as a remote',
+    pairP: 'Enter the 6-digit code shown on the frame. Tap Remote in the frame’s top bar to see it.', pairing: 'Connecting…',
+    wrong: 'That code didn’t work. Check the frame and try again.', expired: 'That code has expired. Tap Remote on the frame for a new one.',
+    rest: 'Too many tries. Wait a minute, then try again.', removed: 'This phone was removed from the frame. Enter the code on the frame to connect again.',
+    sound: 'Sound', volume: 'Volume', playOn: 'Play on', thisFrame: 'This frame', spkGroup: 'Speaker group', speaker: 'Speaker',
+    screen: 'Screen', back: 'Back', main: 'Main', next: 'Next', bl: 'Back light', focus: 'Focus', focusS: 'Back to the prayer times while playing',
+    apps: 'Apps', quran: 'Quran', adhkar: 'Adhkar', schedule: 'Schedule', screenOff: 'Turn off screen', screenOn: 'Turn on screen', restart: 'Restart',
+    restartQ: 'Restart the frame?', restartP: 'The frame turns off and on again. It takes about a minute.', cancel: 'Cancel',
+    playing: 'Playing', paused: 'Paused', stop: 'Stop', pause: 'Pause', play: 'Play', offNote: 'The screen is off. A touch on the frame, or a prayer alert, turns it back on.',
+    lockNote: 'This frame has a PIN, so it can only be restarted from the frame.', alert: 'A prayer alert is on the frame.', sent: 'Restarting the frame…', retry: 'Try again', done: 'Done' };
+  var AR = { title: 'إطار Salah OS', connected: 'متصل', on: 'متصل · {n}', lost: 'تعذّر الوصول إلى الإطار', pairT: 'استخدم هاتفك جهاز تحكّم',
+    pairP: 'أدخل الرمز المكوّن من 6 أرقام الظاهر على الإطار. اضغط «جهاز التحكّم» في شريط الإطار العلوي لتراه.', pairing: 'جارٍ الاتصال…',
+    wrong: 'هذا الرمز غير صحيح. تحقق من الإطار وحاول مجددًا.', expired: 'انتهت صلاحية الرمز. اضغط «جهاز التحكّم» على الإطار للحصول على رمز جديد.',
+    rest: 'محاولات كثيرة. انتظر دقيقة ثم حاول مجددًا.', removed: 'أُزيل هذا الهاتف من الإطار. أدخل الرمز الظاهر على الإطار للاتصال مجددًا.',
+    sound: 'الصوت', volume: 'مستوى الصوت', playOn: 'التشغيل على', thisFrame: 'هذا الإطار', spkGroup: 'مجموعة سماعات', speaker: 'سماعة',
+    screen: 'الشاشة', back: 'السابق', main: 'الرئيسية', next: 'التالي', bl: 'الإضاءة الخلفية', focus: 'التركيز', focusS: 'العودة إلى مواقيت الصلاة أثناء التشغيل',
+    apps: 'التطبيقات', quran: 'القرآن', adhkar: 'الأذكار', schedule: 'المواقيت', screenOff: 'إطفاء الشاشة', screenOn: 'تشغيل الشاشة', restart: 'إعادة التشغيل',
+    restartQ: 'إعادة تشغيل الإطار؟', restartP: 'سيُطفأ الإطار ثم يعمل مجددًا. يستغرق ذلك نحو دقيقة.', cancel: 'إلغاء',
+    playing: 'يعمل الآن', paused: 'متوقف', stop: 'إيقاف', pause: 'إيقاف مؤقت', play: 'تشغيل', offNote: 'الشاشة مطفأة. لمسة على الإطار أو تنبيه الصلاة يعيدها.',
+    lockNote: 'لهذا الإطار رمز PIN، لذا لا تُعاد تشغيله إلا من الإطار نفسه.', alert: 'تنبيه صلاة يعمل على الإطار.', sent: 'جارٍ إعادة تشغيل الإطار…', retry: 'حاول مجددًا', done: 'تم' };
+  function t(k) { return (lang === 'ar' ? AR : EN)[k] || EN[k] || k; }
+  function esc(x) { return String(x == null ? '' : x).replace(/[<&"]/g, function (c) { return { '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]; }); }
+  function setLang(l) { lang = l === 'ar' ? 'ar' : 'en'; document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; }
+  setLang(lang);
+
+  /* ---- icons (Material outline, 24 px, 2 px stroke) ---- */
+  function ic(d) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>'; }
+  var I = { spk: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15 9.5a4 4 0 0 1 0 5"/><path d="M18 7a7.5 7.5 0 0 1 0 10"/>',
+    cast: '<path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/>',
+    chev: '<path d="m9 6 6 6-6 6"/>', chevB: '<path d="m15 6-6 6 6 6"/>', home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/>',
+    bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    book: '<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
+    hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7 6 6 0 0 1-5-2.7L3 15a1.6 1.6 0 0 1 2.6-1.8L8 15.5"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    off: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M3 3l18 18"/>', onS: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    rs: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>', play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
+    pause: '<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>', frame: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 20h6"/>',
+    remote: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>' };
+
+  /* ---- talking to the frame ---- */
+  function key() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+  function req(method, path, body) {
+    return fetch(path, { method: method, cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-Key': key() }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { if (r.status === 401) { try { localStorage.removeItem(KEY); } catch (e) {} showPair('removed'); throw new Error('key'); } return r.json(); });
+  }
+  function send(c, v) { return req('POST', '/cmd', { c: c, v: v }).then(function () { setTimeout(poll, 250); }).catch(function () {}); }
+
+  /* the frame's own colours, light or dark as the phone is set */
+  var dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
+  var ROLE = { primary: 'primary', onPrimary: 'on-primary', primaryContainer: 'primary-container', onPrimaryContainer: 'on-primary-container',
+    secondaryContainer: 'secondary-container', onSecondaryContainer: 'on-secondary-container', surface: 'surface', surfaceContainer: 'surface-container',
+    surfaceContainerHigh: 'surface-container-high', surfaceContainerHighest: 'surface-container-highest', onSurface: 'on-surface',
+    onSurfaceVariant: 'on-surface-variant', outline: 'outline', outlineVariant: 'outline-variant', error: 'error' };
+  function paintScheme() { if (!S || !S.scheme) return; var sc = S.scheme[dark && dark.matches ? 'dark' : 'light']; if (!sc) return;
+    for (var k in ROLE) if (sc[k] && /^#[0-9a-f]{6}$/i.test(sc[k])) document.documentElement.style.setProperty('--' + ROLE[k], sc[k]);
+    var m = document.querySelector('meta[name=theme-color]'); if (m && sc.surface) m.content = sc.surface; }
+  if (dark && dark.addEventListener) dark.addEventListener('change', paintScheme);
+
+  /* ---- pairing ---- */
+  function deviceName() { var u = navigator.userAgent || '';
+    if (/iPhone/.test(u)) return 'iPhone'; if (/iPad/.test(u)) return 'iPad';
+    var m = u.match(/Android[^;]*;\s*([^;)]+?)(?:\sBuild|\))/); if (m && m[1] && !/^K$/.test(m[1])) return m[1].trim();
+    if (/Android/.test(u)) return 'Android phone'; if (/Mac/.test(u)) return 'Mac'; if (/Windows/.test(u)) return 'Windows'; return 'Phone'; }
+  function pairWith(code) {
+    var e = document.getElementById('err'); if (e) { e.style.color = ''; e.textContent = t('pairing'); }
+    fetch('/pair', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, name: deviceName() }) })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (o.key) { try { localStorage.setItem(KEY, o.key); } catch (x) {} history.replaceState(null, '', '/'); start(); return; }
+        showPair(o.error === 'expired' ? 'expired' : o.error === 'rest' ? 'rest' : 'wrong'); })
+      .catch(function () { showPair('lost'); });
+  }
+  function showPair(why) {
+    stopPoll();
+    app.innerHTML = '<div class="pair"><span class="logo">' + ic(I.remote) + '</span><h2>' + t('pairT') + '</h2><p>' + t(why === 'removed' ? 'removed' : 'pairP') + '</p>'
+      + '<div class="code">' + [0, 1, 2, 3, 4, 5].map(function (i) { return '<input inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="' + (i + 1) + '">'; }).join('') + '</div>'
+      + '<div class="err" id="err">' + (why && why !== 'removed' ? t(why) : '') + '</div></div>';
+    var ins = app.querySelectorAll('.code input');
+    function val() { var s = ''; for (var i = 0; i < ins.length; i++) s += ins[i].value; return s; }
+    Array.prototype.forEach.call(ins, function (n, i) {
+      n.addEventListener('input', function () { var d = n.value.replace(/\D/g, '');
+        if (d.length > 1) { for (var j = 0; j < d.length && i + j < ins.length; j++) ins[i + j].value = d[j]; } else n.value = d;
+        var nx = ins[Math.min(ins.length - 1, i + Math.max(1, d.length))]; if (d && nx) nx.focus();
+        if (val().length === 6) pairWith(val()); });
+      n.addEventListener('keydown', function (e) { if (e.key === 'Backspace' && !n.value && i > 0) ins[i - 1].focus(); }); });
+    if (ins[0]) ins[0].focus();
+  }
+
+  /* ---- the remote ---- */
+  var timer = 0;
+  function stopPoll() { clearTimeout(timer); timer = 0; }
+  function poll() {
+    clearTimeout(timer);
+    if (!key()) return;
+    req('GET', '/state').then(function (o) { fails = 0; online = true; S = o; if (o.lang) setLang(o.lang); paintScheme(); draw(); })
+      .catch(function (e) { if (e && e.message === 'key') return; if (++fails >= 2) { online = false; draw(); } })
+      .then(function () { if (key()) timer = setTimeout(poll, document.hidden ? 6000 : 1500); });
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+
+  function sw(on) { return '<span class="sw' + (on ? ' on' : '') + '" aria-hidden="true"></span>'; }
+  function draw() {
+    if (!S) return;
+    if (Date.now() < hold) return;          /* a finger is on the volume slider: leave it be */
+    var np = S.np, spk = S.spk, cast = S.cast;
+    var h = '<div class="top"><h1>' + esc(S.name || t('title')) + '<small><span class="dot' + (online ? '' : ' off') + '"></span>'
+      + (online ? (S.ssid ? t('on').replace('{n}', '<bdi>' + esc(S.ssid) + '</bdi>') : t('connected')) : t('lost')) + '</small></h1></div>';
+    if (!online) h += '<div class="card"><p class="note" style="margin:0">' + t('lost') + '</p><div class="acts" style="padding:8px 0 0"><button data-a="retry">' + t('retry') + '</button></div></div>';
+    if (np) h += '<div class="card np"><span class="art">' + ic(np.kind === 'quran' ? I.book : I.hand) + '</span><span class="t"><b><bdi>' + esc(np.title) + '</bdi></b><span><bdi>' + esc(np.sub || (np.playing ? t('playing') : t('paused'))) + '</bdi></span></span>'
+      + '<button class="fab" data-a="pp" aria-label="' + (np.playing ? t('pause') : t('play')) + '">' + ic(np.playing ? I.pause : I.play) + '</button>'
+      + '<button class="ib" data-a="stop" aria-label="' + t('stop') + '">' + ic(I.x) + '</button></div>';
+    if (S.alert) h += '<div class="card"><p class="note" style="margin:0">' + t('alert') + '</p></div>';
+    h += '<div class="card"><div class="lbl">' + t('sound') + '</div>'
+      + '<div class="row">' + ic(I.spk) + '<div class="sl" id="vol" role="slider" tabindex="0" aria-label="' + t('volume') + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + (S.vol | 0) + '"><span class="tr"><span class="fi"></span></span><span class="hd"></span></div></div>'
+      + (cast ? '<button class="row" data-a="spk">' + ic(I.cast) + '<span class="grow">' + t('playOn') + '<small><bdi>' + esc(spk ? spk.name : t('thisFrame')) + '</bdi></small></span>' + ic(lang === 'ar' ? I.chevB : I.chev) + '</button>' : '')
+      + '</div>';
+    h += '<div class="card"><div class="lbl">' + t('screen') + '</div>'
+      + (S.rot ? '<div class="nav"><button data-a="back">' + ic(lang === 'ar' ? I.chev : I.chevB) + t('back') + '</button><button data-a="main">' + t('main') + '</button><button data-a="next">' + t('next') + ic(lang === 'ar' ? I.chevB : I.chev) + '</button></div>' : '')
+      + (S.bl >= 0 ? '<button class="row" data-a="bl" role="switch" aria-checked="' + (S.bl === 1) + '">' + ic(I.bulb) + '<span class="grow">' + t('bl') + '</span>' + sw(S.bl === 1) + '</button>' : '')
+      + (S.fmOk ? '<button class="row" data-a="fm" role="switch" aria-checked="' + !!S.fm + '">' + ic(I.eye) + '<span class="grow">' + t('focus') + '<small>' + t('focusS') + '</small></span>' + sw(!!S.fm) + '</button>' : '')
+      + '</div>';
+    var apps = (S.apps || []);
+    if (apps.length) h += '<div class="card"><div class="lbl">' + t('apps') + '</div><div class="apps">'
+      + apps.map(function (a) { return '<button data-a="app" data-v="' + a + '"><i>' + ic(a === 'quran' ? I.book : a === 'adhkar' ? I.hand : I.cal) + '</i>' + t(a) + '</button>'; }).join('') + '</div></div>';
+    h += '<div class="card"><div class="out"><button data-a="screen">' + ic(S.off ? I.onS : I.off) + (S.off ? t('screenOn') : t('screenOff')) + '</button>'
+      + (S.lock ? '' : '<button data-a="restart">' + ic(I.rs) + t('restart') + '</button>') + '</div>'
+      + (S.off ? '<p class="note">' + t('offNote') + '</p>' : '') + (S.lock ? '<p class="note">' + t('lockNote') + '</p>' : '') + '</div>';
+    app.innerHTML = h;
+    slider();
+    if (sheet) sheet();
+  }
+
+  /* volume: an M3 slider; orders go out as the finger moves (at most every 150 ms) and when it lifts */
+  function slider() {
+    var el = document.getElementById('vol'); if (!el) return;
+    var v = S.vol | 0, sent = 0, tm = 0;
+    function paint() { el.querySelector('.fi').style.width = v + '%'; el.querySelector('.hd').style[lang === 'ar' ? 'right' : 'left'] = v + '%'; el.setAttribute('aria-valuenow', v); }
+    function fromX(x) { var r = el.getBoundingClientRect(), f = (x - r.left) / r.width; if (lang === 'ar') f = 1 - f; v = Math.max(0, Math.min(100, Math.round(f * 100))); paint(); }
+    function go(force) { var now = Date.now(); clearTimeout(tm); if (force || now - sent > 150) { sent = now; S.vol = v; send('vol', v); } else tm = setTimeout(function () { go(true); }, 150); }
+    el.addEventListener('pointerdown', function (e) { el.setPointerCapture(e.pointerId); hold = Date.now() + 60000; fromX(e.clientX); go(); });
+    el.addEventListener('pointermove', function (e) { if (!el.hasPointerCapture(e.pointerId)) return; fromX(e.clientX); go(); });
+    function up() { hold = Date.now() + 1200; go(true); }
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('keydown', function (e) { var d = /Right|Up/.test(e.key) ? 5 : /Left|Down/.test(e.key) ? -5 : 0; if (!d) return; if (lang === 'ar' && /Right|Left/.test(e.key)) d = -d; e.preventDefault(); v = Math.max(0, Math.min(100, v + d)); paint(); go(true); });
+    paint();
+  }
+
+  /* Play on: a bottom sheet with a radio per place, as the frame's Cast card */
+  function spkSheet() {
+    var close = function () { sheet = null; var n = document.querySelector('.scrim'); if (n) n.remove(); };
+    sheet = function () { var n = document.querySelector('.scrim'); if (!n) { n = document.createElement('div'); n.className = 'scrim'; document.body.appendChild(n);
+        n.addEventListener('click', function (e) { var b = e.target.closest('[data-id]'); if (b) { send('spk', b.dataset.id); S.spk = b.dataset.id ? { id: b.dataset.id, name: b.dataset.n } : null; close(); draw(); return; } if (!e.target.closest('.sheet')) close(); }); }
+      var cur = S.spk ? S.spk.id : '';
+      var row = function (id, icon, name, sub) { return '<button class="row" data-id="' + esc(id) + '" data-n="' + esc(name) + '" role="radio" aria-checked="' + (id === cur) + '"><span class="rad' + (id === cur ? ' on' : '') + '"></span>' + ic(icon) + '<span class="grow"><bdi>' + esc(name) + '</bdi>' + (sub ? '<small>' + sub + '</small>' : '') + '</span></button>'; };
+      n.innerHTML = '<div class="sheet" role="dialog" aria-label="' + t('playOn') + '"><h3>' + t('playOn') + '</h3>' + row('', I.frame, t('thisFrame'), '')
+        + (S.spks || []).map(function (d) { return row(d.id, d.group ? I.spk : I.cast, d.name, d.group ? t('spkGroup') : t('speaker')); }).join('') + '</div>'; };
+    sheet();
+  }
+
+  function confirmRestart() {
+    var n = document.createElement('div'); n.className = 'scrim mid';
+    n.innerHTML = '<div class="dlg" role="alertdialog" aria-modal="true"><h3>' + t('restartQ') + '</h3><p>' + t('restartP') + '</p><div class="acts"><button data-r="no">' + t('cancel') + '</button><button data-r="yes">' + t('restart') + '</button></div></div>';
+    n.addEventListener('click', function (e) { var b = e.target.closest('[data-r]'); if (b && b.dataset.r === 'yes') { send('restart'); snack(t('sent')); } if (b || !e.target.closest('.dlg')) n.remove(); });
+    document.body.appendChild(n);
+  }
+  function snack(msg) { var s = document.createElement('div'); s.className = 'snack'; s.setAttribute('role', 'status'); s.textContent = msg; document.body.appendChild(s); setTimeout(function () { s.remove(); }, 4000); }
+
+  app.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-a]'); if (!b || !S) return; var a = b.dataset.a;
+    if (a === 'retry') { poll(); return; }
+    if (a === 'pp') { send('np', 'pp'); if (S.np) { S.np.playing = !S.np.playing; draw(); } return; }
+    if (a === 'stop') { send('np', 'stop'); S.np = null; draw(); return; }
+    if (a === 'spk') { spkSheet(); return; }
+    if (a === 'back' || a === 'next' || a === 'main') { send('nav', a); return; }
+    if (a === 'bl') { S.bl = S.bl === 1 ? 0 : 1; send('bl', S.bl === 1); draw(); return; }
+    if (a === 'fm') { S.fm = !S.fm; send('fm', S.fm); draw(); return; }
+    if (a === 'app') { send('app', b.dataset.v); return; }
+    if (a === 'screen') { S.off = !S.off; send('screen', S.off ? 'off' : 'on'); draw(); return; }
+    if (a === 'restart') { confirmRestart(); return; }
+  });
+
+  function start() { if (!key()) { showPair(); return; } app.innerHTML = '<div class="top"><h1>' + t('title') + '<small>' + t('pairing') + '</small></h1></div>'; poll(); }
+
+  /* the QR link carries the code in its #hash */
+  var h = (location.hash || '').replace(/\D/g, '');
+  if (h.length === 6 && !key()) { showPair(); pairWith(h); } else { if (h) history.replaceState(null, '', '/'); start(); }
+})();
+</script>
+</body>
+</html>

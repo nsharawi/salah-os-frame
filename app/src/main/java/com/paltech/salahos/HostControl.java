@@ -59,6 +59,9 @@ public class HostControl {
     /** The Quran recitations kept on the frame (see QuranStore). */
     final QuranStore quran;
 
+    /** The phone remote on the home Wi-Fi (see RemoteServer). */
+    final RemoteServer remote;
+
     private HotspotServer server;
     private CaptivePortal portal;
     private DhcpServer dhcp;
@@ -107,6 +110,8 @@ public class HostControl {
         pub = new File(a.getFilesDir(), "adbkey.pub");
         quran = new QuranStore(a);
         cast = new CastOut(a, prefs);
+        remote = new RemoteServer(a, this, prefs);
+        remote.resume();                                         /* a phone is paired: be there for it */
         if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
@@ -195,6 +200,48 @@ public class HostControl {
         prefs.edit().putInt("brightness", pct).apply();
         applyBrightness(pct);
     }
+
+    /** The media volume now, 0 to 100 (the phone remote shows it). */
+    int volumePct() {
+        AudioManager am = audio();
+        int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        return Math.round(100f * am.getStreamVolume(AudioManager.STREAM_MUSIC) / max);
+    }
+
+    /** Back to the frame's own brightness (after the remote's screen cover). */
+    void restoreBrightness() { applyBrightness(prefs.getInt("brightness", 70)); }
+
+    /** Restart, asked from a paired phone (RemoteServer checks the phone's key). */
+    void restartFromRemote() {
+        boolean was = trusted;
+        trusted = true;
+        try { hostAction("reboot"); } finally { trusted = was; }
+    }
+
+    /* ---- The phone remote (RemoteServer). The Remote button opens a card with a QR code; the page sends its
+       state with remoteState() whenever it changes, and carries out the phone's orders in PFRemote.run(). ---- */
+
+    /** Opens pairing: {ip, port, code, life, ssid, url}, or {error}. */
+    @JavascriptInterface
+    public String remoteOpen() { return trusted ? remote.open() : "{\"error\":\"trust\"}"; }
+
+    @JavascriptInterface
+    public void remoteClose() { if (trusted) remote.close(); }
+
+    /** When a phone last paired (ms since boot; 0 = never), so the card can say it worked. */
+    @JavascriptInterface
+    public long remotePaired() { return remote.pairedAt(); }
+
+    @JavascriptInterface
+    public void remoteState(String json) { if (trusted) remote.state(json); }
+
+    /** The paired phones: [{id, name, at, seen}]. */
+    @JavascriptInterface
+    public String remotePhones() { return trusted ? remote.list() : "[]"; }
+
+    /** Forget one phone by id, or "all". */
+    @JavascriptInterface
+    public void remoteForget(String id) { if (trusted && id != null) remote.forget(id); }
 
     @JavascriptInterface
     public void setVolume(int pct) {
@@ -623,6 +670,7 @@ public class HostControl {
     @JavascriptInterface
     public void setBusy(boolean b) {
         if (trusted) screenBusy = b;
+        if (trusted && b && remote.covered()) remote.cover(false);   /* a prayer alert lights the screen again */
     }
 
     /** Called every 30 minutes. Finds a newer version; installs it by itself only at night (midnight to 2 AM, the

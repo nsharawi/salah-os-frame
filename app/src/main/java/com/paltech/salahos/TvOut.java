@@ -76,7 +76,10 @@ class TvOut {
     private SSLSocket pairSock;
     private X509Certificate pairServer;
 
-    TvOut(Context c, SharedPreferences p) { ctx = c.getApplicationContext(); prefs = p; }
+    /* Roku, Samsung and LG (TvBrands); Google TV and Android TV are this class's own */
+    private final TvBrands brands;
+
+    TvOut(Context c, SharedPreferences p) { ctx = c.getApplicationContext(); prefs = p; brands = new TvBrands(c, p); }
 
     /* ---------------- finding TVs (20 s at a time, like CastOut) ---------------- */
 
@@ -90,6 +93,7 @@ class TvOut {
     }
 
     synchronized void scan() {
+        brands.scan();
         h.removeCallbacks(stopScan); h.postDelayed(stopScan, 20000);
         try {
             if (nsd == null) nsd = (NsdManager) ctx.getSystemService(Context.NSD_SERVICE);
@@ -136,15 +140,16 @@ class TvOut {
         JSONObject o = new JSONObject();
         try {
             JSONArray a = new JSONArray();
-            for (Tv t : tvs.values()) a.put(new JSONObject().put("id", t.id).put("name", t.name));
-            o.put("scanning", scanning).put("found", a).put("pair", pairState).put("who", pairWho);
+            for (Tv t : tvs.values()) a.put(new JSONObject().put("id", t.id).put("name", t.name).put("brand", "Google TV"));
+            for (TvBrands.Tv t : brands.found.values()) a.put(new JSONObject().put("id", t.id).put("name", t.name).put("brand", TvBrands.brand(t.kind)));
+            o.put("scanning", scanning || brands.scanning).put("found", a).put("pair", pairState).put("who", pairWho);
             String id = prefs.getString("tvId", "");
-            o.put("tv", id.isEmpty() ? JSONObject.NULL : new JSONObject().put("id", id).put("name", prefs.getString("tvName", id)));
+            o.put("tv", id.isEmpty() ? JSONObject.NULL : new JSONObject().put("id", id).put("name", prefs.getString("tvName", id)).put("brand", TvBrands.brand(prefs.getString("tvKind", ""))));
         } catch (Exception ignored) { }
         return o.toString();
     }
 
-    void forget() { closeRemote(); prefs.edit().remove("tvId").remove("tvName").remove("tvHost").apply(); }
+    void forget() { closeRemote(); prefs.edit().remove("tvId").remove("tvName").remove("tvHost").remove("tvKind").remove("tvToken").apply(); }
 
     /* ---------------- this frame's certificate (Android keystore; made once) ---------------- */
 
@@ -250,6 +255,15 @@ class TvOut {
 
     /** Ask a TV to pair: it shows a code (pair state "code"), which tvCode() then sends. */
     void pair(final String id) {
+        final TvBrands.Tv b = brands.found.get(id);
+        if (b != null) {   /* Roku answers at once; Samsung and LG ask on the TV: "allow" while they wait */
+            closePair(); pairState = "busy"; pairWho = b.name;
+            brands.pair(b, (st, tok) -> {
+                if ("ok".equals(st)) { closeRemote(); prefs.edit().putString("tvId", b.id).putString("tvName", b.name).putString("tvHost", b.host).putString("tvKind", b.kind).putString("tvToken", tok == null ? "" : tok).apply(); Log.i(TAG, "paired with " + b.name + " (" + b.kind + ")"); }
+                pairState = st;
+            });
+            return;
+        }
         final Tv t = tvs.get(id);
         if (t == null) { pairState = "fail"; return; }
         closePair(); pairState = "busy"; pairWho = t.name;
@@ -294,7 +308,7 @@ class TvOut {
                 Map<Integer, Object> r = parse(read(s.getInputStream()));
                 if (!okStatus(r)) { pairState = "bad"; return; }
                 Tv t = tvs.get(pairWho);
-                prefs.edit().putString("tvId", pairWho).putString("tvName", pairWho).putString("tvHost", t != null ? t.host : prefs.getString("tvHost", "")).apply();
+                prefs.edit().putString("tvId", pairWho).putString("tvName", pairWho).putString("tvHost", t != null ? t.host : prefs.getString("tvHost", "")).remove("tvKind").remove("tvToken").apply();
                 pairState = "ok";
                 Log.i(TAG, "paired with " + pairWho);
             } catch (Exception e) { Log.w(TAG, "code: " + e); pairState = "fail"; }
@@ -363,6 +377,8 @@ class TvOut {
 
     /** One key press on the paired TV (KEY_PAUSE or KEY_PLAY). Runs off the main thread; true when sent. */
     boolean key(int code) {
+        String kind = prefs.getString("tvKind", "");
+        if (!kind.isEmpty()) return brands.key(kind, prefs.getString("tvHost", ""), code == KEY_PAUSE);
         if (!ready()) return false;
         try {
             synchronized (this) { if (rs == null) return false; send(rs.getOutputStream(), msg(10, msg(1, code, 2, 3))); }   /* direction SHORT */

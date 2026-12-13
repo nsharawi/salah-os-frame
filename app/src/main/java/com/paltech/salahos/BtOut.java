@@ -133,6 +133,7 @@ class BtOut {
     String list() {
         JSONObject o = new JSONObject();
         try {
+            BluetoothAdapter a0 = ad(); o.put("enabled", a0 != null && a0.isEnabled());
             o.put("ok", ok()); o.put("scanning", scanning); o.put("bonding", bonding); o.put("failed", failed);
             JSONArray p = new JSONArray(), f = new JSONArray();
             BluetoothAdapter a = ad();
@@ -174,6 +175,13 @@ class BtOut {
         prefs.edit().putString("btId", mac == null ? "" : mac).apply();
         if (!was.isEmpty() && !was.equals(mac)) call("disconnect", was);
         if (mac != null && !mac.isEmpty()) call("connect", mac);
+    }
+
+    /** Bluetooth on or off (Settings, Network & internet, Bluetooth). Off lets the speaker go; on, the picked one comes back. */
+    void enable(boolean on) {
+        if (!ok()) return;
+        try { BluetoothAdapter a = ad(); if (on) a.enable(); else { a.cancelDiscovery(); scanning = false; a.disable(); } }
+        catch (Throwable t) { Log.w(TAG, "enable: " + t); }
     }
 
     /** Forget a paired speaker (Android's Forget). */

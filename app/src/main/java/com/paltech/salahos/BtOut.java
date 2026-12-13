@@ -137,9 +137,25 @@ class BtOut {
             o.put("ok", ok()); o.put("scanning", scanning); o.put("bonding", bonding); o.put("failed", failed);
             JSONArray p = new JSONArray(), f = new JSONArray();
             BluetoothAdapter a = ad();
-            if (a != null && a.isEnabled()) for (BluetoothDevice d : a.getBondedDevices()) {
-                if (!audio(d)) continue;
-                p.put(new JSONObject().put("id", d.getAddress()).put("name", String.valueOf(d.getName())).put("on", connected(d)));
+            /* every paired device that plays sound: Android's paired list, and whatever the A2DP side knows (some
+               stacks give an app an empty paired list, or a paired device without its class) */
+            java.util.LinkedHashMap<String, BluetoothDevice> all = new java.util.LinkedHashMap<>();
+            int nb = -1;
+            if (a != null && a.isEnabled()) {
+                try { java.util.Set<BluetoothDevice> b = a.getBondedDevices(); nb = b == null ? -2 : b.size();
+                    if (b != null) for (BluetoothDevice d : b) if (audio(d) || d.getBluetoothClass() == null) all.put(d.getAddress(), d); }
+                catch (Throwable t) { Log.w(TAG, "bonded: " + t); }
+                try { if (a2dp != null) for (BluetoothDevice d : a2dp.getDevicesMatchingConnectionStates(new int[] {
+                        BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING, BluetoothProfile.STATE_DISCONNECTED, BluetoothProfile.STATE_DISCONNECTING }))
+                    if (d.getBondState() == BluetoothDevice.BOND_BONDED) all.put(d.getAddress(), d); }
+                catch (Throwable t) { Log.w(TAG, "a2dp devices: " + t); }
+                String pick = prefs.getString("btId", "");
+                if (!pick.isEmpty() && !all.containsKey(pick)) try { BluetoothDevice d = a.getRemoteDevice(pick); if (d.getBondState() == BluetoothDevice.BOND_BONDED) all.put(pick, d); } catch (Throwable ignored) { }
+            }
+            o.put("nb", nb);
+            for (BluetoothDevice d : all.values()) {
+                String nm = d.getName(); if (nm == null || nm.isEmpty()) nm = d.getAddress();
+                p.put(new JSONObject().put("id", d.getAddress()).put("name", nm).put("on", connected(d)));
             }
             for (Map.Entry<String, String> e : found.entrySet()) {
                 boolean bonded = false;

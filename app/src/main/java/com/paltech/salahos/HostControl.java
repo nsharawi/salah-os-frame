@@ -53,8 +53,8 @@ public class HostControl {
      */
     volatile boolean local;
 
-    /** Play on a Google Home / Nest speaker (see CastOut). */
-    final CastOut cast;
+    /** Play on a Wi-Fi speaker: Google Cast, Sonos / DLNA or AirPlay (see Speakers). */
+    final Speakers cast;
     /** Play on a Bluetooth speaker (see BtOut; classic Bluetooth frames only). */
     final BtOut bt;
     /** Pause a Google TV / Android TV while the adhan or adhkar plays (see TvOut). */
@@ -110,10 +110,9 @@ public class HostControl {
         priv = new File(a.getFilesDir(), "adbkey");
         pub = new File(a.getFilesDir(), "adbkey.pub");
         quran = new QuranStore(a);
-        cast = new CastOut(a, prefs);
+        cast = new Speakers(a, prefs);
         bt = new BtOut(a, prefs);
         tv = new TvOut(a, prefs);
-        if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
         } catch (Throwable ignored) { }
@@ -288,13 +287,13 @@ public class HostControl {
         return "{\"wifi\":" + wifiOn + ",\"on\":" + joined + ",\"net\":" + net + "}";
     }
 
-    /* ---- Play on (Cast speakers; js/cast.js). The page asks; CastOut does the talking. ---- */
+    /* ---- Play on (Wi-Fi speakers; js/cast.js). The page asks; Speakers sends it to CastOut, UpnpOut or RaopOut. ---- */
 
     /** Starts looking for speakers on the Wi-Fi (keeps looking while the app runs). */
     @JavascriptInterface
     public void castScan() { if (trusted) cast.scan(); }
 
-    /** The speakers found: JSON [{id, name, model, group}]. */
+    /** The speakers found: JSON [{id, name, model, kind: cast|sonos|dlna|airplay, group}]. */
     @JavascriptInterface
     public String castList() { return trusted ? cast.list() : "[]"; }
 

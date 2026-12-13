@@ -57,6 +57,8 @@ public class HostControl {
     final CastOut cast;
     /** Play on a Bluetooth speaker (see BtOut; classic Bluetooth frames only). */
     final BtOut bt;
+    /** Pause a Google TV / Android TV while the adhan or adhkar plays (see TvOut). */
+    final TvOut tv;
 
     /** The Quran recitations kept on the frame (see QuranStore). */
     final QuranStore quran;
@@ -110,6 +112,7 @@ public class HostControl {
         quran = new QuranStore(a);
         cast = new CastOut(a, prefs);
         bt = new BtOut(a, prefs);
+        tv = new TvOut(a, prefs);
         if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
@@ -361,6 +364,40 @@ public class HostControl {
     /** Forgets a paired speaker. */
     @JavascriptInterface
     public void btForget(String id) { if (trusted) bt.forget(id); }
+
+    /* ---- Pause the TV (Google TV / Android TV on the same Wi-Fi; TvOut). ---- */
+
+    /** Looks for TVs for about 20 s. */
+    @JavascriptInterface
+    public void tvScan() { if (trusted) tv.scan(); }
+
+    /** {scanning, found: [{id, name}], tv: {id, name} | null, pair: idle|busy|code|ok|bad|fail, who} */
+    @JavascriptInterface
+    public String tvList() { return trusted ? tv.list() : "{}"; }
+
+    /** Asks a TV found nearby to pair: it shows a code on screen. */
+    @JavascriptInterface
+    public void tvPair(String id) { if (trusted) tv.pair(id == null ? "" : id); }
+
+    /** The code the TV shows; right, the TV is paired. */
+    @JavascriptInterface
+    public void tvCode(String code) { if (trusted) tv.code(code); }
+
+    /** Stops a pairing in progress. */
+    @JavascriptInterface
+    public void tvCancel() { if (trusted) tv.cancelPair(); }
+
+    /** Forgets the paired TV. */
+    @JavascriptInterface
+    public void tvForget() { if (trusted) tv.forget(); }
+
+    /** One press on the paired TV: "pause" or "play". */
+    @JavascriptInterface
+    public void tvKey(final String k) {
+        if (!trusted) return;
+        final int code = "play".equals(k) ? TvOut.KEY_PLAY : TvOut.KEY_PAUSE;
+        new Thread(() -> tv.key(code)).start();
+    }
 
     /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */
 

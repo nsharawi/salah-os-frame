@@ -5,11 +5,13 @@
    is passed on unchanged.
    The takeover belongs to that one file (Dec 2026: the Quran's player kept al-Fatiha's buffer, so al-Baqarah showed
    as playing with no sound): a new src, load(), the 'emptied' event, or play() with another file lets the element go
-   and it is a normal one again. Before any of this, the app's key press (viaKey below) usually lets play() through. A file too big to decode in memory (over 40 MB: a long surah) is not taken over: play()
+   and it is a normal one again. Before any of this, the app's key press (viaKey below) usually lets play() through.
+   A file too big to decode in memory (over 12 MB, about 12 minutes: a long surah or adhkar; Dec 2026, the MWE page
+   crashed decoding al-Kahf whole) is not taken over: play()
    is refused as before, and the page shows it paused until a tap. */
 (function () {
   if (window.__pfAutoplay) return; window.__pfAutoplay = 1;
-  var P = HTMLMediaElement.prototype, orig = P.play, ctx = null, inp = null, MAX = 40e6;
+  var P = HTMLMediaElement.prototype, orig = P.play, ctx = null, inp = null, MAX = 12e6;
   var SRC = Object.getOwnPropertyDescriptor(P, 'src'), VOL = Object.getOwnPropertyDescriptor(P, 'volume'), CT = Object.getOwnPropertyDescriptor(P, 'currentTime');
   /* what happened, for a technician: the last 20 in localStorage pf-autoplay-log */
   function note(m) { try { var L = JSON.parse(localStorage.getItem('pf-autoplay-log') || '[]');

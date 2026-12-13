@@ -192,7 +192,7 @@ final class RemoteServer {
         try {
             long t = System.currentTimeMillis();
             if (p == null) { p = new JSONObject(); p.put("id", key.substring(0, 8)); p.put("at", t); a.put(p); }
-            if (!name.isEmpty() || !p.has("name")) p.put("name", name);
+            if (!p.has("name") || p.optString("name").isEmpty()) p.put("name", name);   /* a phone that pairs again keeps the name it was given */
             if (!model.isEmpty()) p.put("model", model);
             if (!dh.isEmpty()) p.put("d", dh);
             p.put("seen", t);

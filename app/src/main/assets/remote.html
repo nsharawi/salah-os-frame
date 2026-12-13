@@ -111,7 +111,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 <script>
 (function () {
   'use strict';
-  var KEY = 'salah-remote-key', app = document.getElementById('app');
+  var KEY = /[?&]demo=1/.test(location.search) ? 'salah-remote-demo-key' : 'salah-remote-key', app = document.getElementById('app');
   var S = null, lang = (navigator.language || '').slice(0, 2) === 'ar' ? 'ar' : 'en', online = true, fails = 0, hold = 0, sheet = null;
 
   /* ---- words ---- */
@@ -156,11 +156,25 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
     x: '<path d="M6 6l12 12M18 6 6 18"/>', frame: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 20h6"/>',
     remote: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>' };
 
-  /* ---- talking to the frame ---- */
+  /* ---- talking to the frame ----
+     On a frame the page talks to RemoteServer over http. The console Demo serves a copy of this page (salah-os
+     demo/remote.html, ?demo=1) that talks to the Demo device in another tab of the same browser instead
+     (BroadcastChannel 'salah-remote', answered by js/vframe.js). Keep the two files the same. */
+  var DEMO = /[?&]demo=1/.test(location.search), BC = DEMO && window.BroadcastChannel ? new BroadcastChannel('salah-remote') : null, waits = {}, seq = 0;
+  if (BC) BC.onmessage = function (e) { var m = e.data || {}; if (m.re && waits[m.re]) { waits[m.re](m); delete waits[m.re]; } };
+  function fetchish(method, path, body, k) {
+    if (!DEMO) return fetch(path, { method: method, cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-Key': k }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { return r.json().then(function (j) { return { status: r.status, json: j }; }); });
+    return new Promise(function (ok, no) { if (!BC) { no(new Error('demo')); return; } var id = 'r' + (++seq) + Math.random().toString(36).slice(2, 6);
+      var tm = setTimeout(function () { delete waits[id]; no(new Error('timeout')); }, 2500);
+      waits[id] = function (m) { clearTimeout(tm); ok({ status: m.status || 200, json: m.json || {} }); };
+      BC.postMessage({ id: id, path: path, body: body || null, key: k }); });
+  }
+  if (DEMO) { var lk = document.createElement('link'); lk.rel = 'stylesheet'; lk.href = '/fonts/cairo/cairo.css'; document.head.appendChild(lk); }
   function key() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
   function req(method, path, body) {
-    return fetch(path, { method: method, cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-Key': key() }, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { if (r.status === 401) { try { localStorage.removeItem(KEY); } catch (e) {} showPair('removed'); throw new Error('key'); } return r.json(); });
+    return fetchish(method, path, body, key())
+      .then(function (r) { if (r.status === 401) { try { localStorage.removeItem(KEY); } catch (e) {} showPair('removed'); throw new Error('key'); } return r.json; });
   }
   function send(c, v) { return req('POST', '/cmd', { c: c, v: v }).then(function () { setTimeout(poll, 250); }).catch(function () {}); }
 
@@ -182,9 +196,9 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
     if (/Android/.test(u)) return 'Android phone'; if (/Mac/.test(u)) return 'Mac'; if (/Windows/.test(u)) return 'Windows'; return 'Phone'; }
   function pairWith(code) {
     var e = document.getElementById('err'); if (e) { e.style.color = ''; e.textContent = t('pairing'); }
-    fetch('/pair', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, name: deviceName() }) })
-      .then(function (r) { return r.json(); })
-      .then(function (o) { if (o.key) { try { localStorage.setItem(KEY, o.key); } catch (x) {} history.replaceState(null, '', '/'); start(); return; }
+    fetchish('POST', '/pair', { code: code, name: deviceName() }, '')
+      .then(function (r) { return r.json; })
+      .then(function (o) { if (o.key) { try { localStorage.setItem(KEY, o.key); } catch (x) {} history.replaceState(null, '', location.pathname + location.search); start(); return; }
         showPair(o.error === 'expired' ? 'expired' : o.error === 'rest' ? 'rest' : 'wrong'); })
       .catch(function () { showPair('lost'); });
   }
@@ -301,7 +315,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
   /* the QR link carries the code in its #hash */
   var h = (location.hash || '').replace(/\D/g, '');
-  if (h.length === 6 && !key()) { showPair(); pairWith(h); } else { if (h) history.replaceState(null, '', '/'); start(); }
+  if (h.length === 6 && !key()) { showPair(); pairWith(h); } else { if (h) history.replaceState(null, '', location.pathname + location.search); start(); }
 })();
 </script>
 </body>

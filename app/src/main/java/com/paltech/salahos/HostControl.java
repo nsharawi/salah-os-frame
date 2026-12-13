@@ -251,6 +251,14 @@ public class HostControl {
     @JavascriptInterface
     public String remoteWho(String key) { return trusted ? remote.whoJson(key) : ""; }
 
+    /** The name of the phone that paired last, for the card. */
+    @JavascriptInterface
+    public String remoteLast() { return trusted ? remote.pairedName() : ""; }
+
+    /** Settings renames a paired phone. */
+    @JavascriptInterface
+    public void remoteRename(String id, String name) { if (trusted) remote.rename(id, name); }
+
     /** The orders the app keeps: screen on|off, wake, restart, power (refused with a PIN). */
     @JavascriptInterface
     public String remoteCmd(String c, String v) { return trusted ? remote.cmd(c, v) : "{\"error\":\"trust\"}"; }

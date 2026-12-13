@@ -39,7 +39,8 @@ final class RemoteServer {
     private static final long CODE_LIFE = 5 * 60 * 1000L;
     private static final int MAX_TRIES = 5;
     private static final long REST = 60 * 1000L;
-    private static final int MAX_PHONES = 12;
+    private static final int MAX_PHONES = 8;                       /* a household; a full list asks to remove one */
+    private static final long IDLE = 90L * 24 * 3600 * 1000;      /* a phone unused this long drops off by itself */
 
     private final MainActivity act;
     private final HostControl host;
@@ -50,6 +51,7 @@ final class RemoteServer {
     private volatile int wrong = 0;
     private volatile long restUntil = 0;
     private volatile long pairedAt = 0;
+    private volatile String pairedName = "";
     /** What the page on the frame last said about itself (JSON). */
     private volatile String pageState = "{}";
     private volatile boolean covered = false;
@@ -87,9 +89,28 @@ final class RemoteServer {
 
     // ---- paired phones ---------------------------------------------------------------------
 
-    /** [{id, name, at, seen, h}] (h = the key's hash, never shown). */
-    private JSONArray phones() {
-        try { return new JSONArray(prefs.getString("remote_phones", "[]")); } catch (Throwable t) { return new JSONArray(); }
+    /** [{id, name, model, at, seen, h, d}] (h = the key's hash, d = the phone's own id hashed; neither is shown).
+     *  Phones unused for 90 days drop off here. */
+    private synchronized JSONArray phones() {
+        JSONArray a;
+        try { a = new JSONArray(prefs.getString("remote_phones", "[]")); } catch (Throwable t) { return new JSONArray(); }
+        long now = System.currentTimeMillis();
+        JSONArray keep = new JSONArray();
+        for (int i = 0; i < a.length(); i++) { JSONObject p = a.optJSONObject(i); if (p != null && now - Math.max(p.optLong("seen"), p.optLong("at")) < IDLE) keep.put(p); }
+        if (keep.length() != a.length()) save(keep);
+        return keep;
+    }
+
+    /** The name of the phone that paired last, for the card's "<name> is connected". */
+    String pairedName() { return pairedName; }
+
+    /** The owner renames a phone in Settings. */
+    synchronized void rename(String id, String name) {
+        if (id == null || name == null) return;
+        name = name.trim(); if (name.isEmpty()) return; if (name.length() > 40) name = name.substring(0, 40);
+        JSONArray a = phones();
+        for (int i = 0; i < a.length(); i++) { JSONObject p = a.optJSONObject(i); if (p != null && id.equals(p.optString("id"))) { try { p.put("name", name); } catch (Throwable ignored) { } } }
+        save(a);
     }
 
     private void save(JSONArray a) { prefs.edit().putString("remote_phones", a.toString()).apply(); }
@@ -100,7 +121,7 @@ final class RemoteServer {
         try {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject p = a.getJSONObject(i), q = new JSONObject();
-                q.put("id", p.optString("id")); q.put("name", p.optString("name")); q.put("at", p.optLong("at")); q.put("seen", p.optLong("seen"));
+                q.put("id", p.optString("id")); q.put("name", p.optString("name")); q.put("model", p.optString("model")); q.put("at", p.optLong("at")); q.put("seen", p.optLong("seen"));
                 out.put(q);
             }
         } catch (Throwable ignored) { }
@@ -139,34 +160,48 @@ final class RemoteServer {
         return null;
     }
 
+    /**
+     * A phone gives the code on the card. name is the phone's name, or (newer pages) JSON {n: name, m: model, d: the
+     * phone's own lasting id}: a phone that pairs again keeps its place in the list instead of adding a second entry.
+     */
     synchronized String pair(String c, String name) {
         long now = SystemClock.elapsedRealtime();
         if (now < restUntil) return "{\"error\":\"rest\",\"wait\":" + ((restUntil - now) / 1000 + 1) + "}";
         c = c == null ? "" : c.replaceAll("\\D", "");
+        String model = "", dev = "";
         if (name == null) name = "";
+        if (name.startsWith("{")) {
+            try { JSONObject o = new JSONObject(name); name = o.optString("n"); model = o.optString("m"); dev = o.optString("d"); } catch (Throwable t) { name = ""; }
+        }
+        name = name.trim(); if (name.length() > 40) name = name.substring(0, 40);
+        if (model.length() > 40) model = model.substring(0, 40);
         if (code.isEmpty() || now > codeUntil) return "{\"error\":\"expired\"}";
         if (!code.equals(c)) {
             if (++wrong >= MAX_TRIES) { wrong = 0; restUntil = now + REST; }
             return "{\"error\":\"wrong\"}";
         }
+        String dh = dev.length() >= 16 ? sha(dev) : "";
+        JSONArray a = phones();
+        JSONObject p = null;
+        if (!dh.isEmpty()) for (int i = 0; i < a.length(); i++) { JSONObject q = a.optJSONObject(i); if (q != null && dh.equals(q.optString("d"))) { p = q; break; } }
+        if (p == null && a.length() >= MAX_PHONES) return "{\"error\":\"full\"}";      /* the code stays good: remove one on the frame, then try again */
         byte[] b = new byte[24];
         new SecureRandom().nextBytes(b);
         StringBuilder key = new StringBuilder();
         for (byte x : b) key.append(String.format(Locale.US, "%02x", x));
         try {
-            JSONArray a = phones();
-            while (a.length() >= MAX_PHONES) a.remove(0);
-            JSONObject p = new JSONObject();
-            p.put("id", key.substring(0, 8));
-            p.put("name", name.length() > 40 ? name.substring(0, 40) : name);
-            p.put("at", System.currentTimeMillis());
-            p.put("seen", System.currentTimeMillis());
-            p.put("h", sha(key.toString()));
-            a.put(p);
+            long t = System.currentTimeMillis();
+            if (p == null) { p = new JSONObject(); p.put("id", key.substring(0, 8)); p.put("at", t); a.put(p); }
+            if (!name.isEmpty() || !p.has("name")) p.put("name", name);
+            if (!model.isEmpty()) p.put("model", model);
+            if (!dh.isEmpty()) p.put("d", dh);
+            p.put("seen", t);
+            p.put("h", sha(key.toString()));                   /* a new key: the phone's old one stops working */
             save(a);
         } catch (Throwable t) { return "{\"error\":\"save\"}"; }
         code = "";              /* once only */
         codeUntil = 0;
+        pairedName = p.optString("name");
         pairedAt = now;
         host.note("remote", "a phone was paired");
         return "{\"key\":\"" + key + "\"}";

@@ -46,6 +46,7 @@ class CastOut implements SpeakerOut {
     private static final String NS_BEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
     private static final String NS_RECV = "urn:x-cast:com.google.cast.receiver";
     private static final String NS_MEDIA = "urn:x-cast:com.google.cast.media";
+    private static final long CHIME_MS = 1800;   /* the speaker's launch chime is over by then */
 
     static final class Dev { String id, name, model, host; int port; boolean group; long seen; }
 
@@ -297,6 +298,10 @@ class CastOut implements SpeakerOut {
         volatile String rs = ""; volatile double rpos, rdur; volatile long rposAt;
         final Map<Integer, String> itemUrl = new ConcurrentHashMap<>();
         double before = -1; boolean volDone; int wantVol = -1;
+        /* Quiet start: a Google speaker plays its "cast" chime when a receiver app launches on it (not when one that is
+           already running takes a new sound). So when the app isn't running yet, the speaker is muted for the launch and
+           unmuted just before the sound loads, once the chime is over. muteHeld: muted by us and not yet given back. */
+        volatile boolean muteHeld; boolean wasMuted, launched; long launchAt, linkAt;
         int req = 10; long quietSince = 0;
         final Object ready = new Object();
 
@@ -336,6 +341,25 @@ class CastOut implements SpeakerOut {
         boolean took(String u) { return curItem >= 0 && u.equals(itemUrl.get(curItem)) && ("playing".equals(rs) || "buffering".equals(rs));
         }
 
+        private void launch(boolean mute) throws Exception {
+            launched = true;
+            if (mute) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
+            launchAt = System.currentTimeMillis();
+            link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", ++req).put("appId", APP));
+        }
+
+        /** gives the speaker its sound back (the chime is over by now), at the wanted volume */
+        private void unmute() {
+            if (!muteHeld) return;
+            long wait = launchAt + CHIME_MS - System.currentTimeMillis();
+            if (wait > 0) try { Thread.sleep(wait); } catch (InterruptedException ignored) { }
+            try {
+                JSONObject v = new JSONObject().put("muted", false);
+                link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", v));
+            } catch (Exception ignored) { }
+            muteHeld = false; prefs.edit().remove("castMutedBy").apply();
+        }
+
         void setVol(double lv) {
             try { if (link != null) link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("level", Math.max(0, Math.min(1, lv))))); } catch (Exception ignored) { }
         }
@@ -370,6 +394,7 @@ class CastOut implements SpeakerOut {
             wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false;
             if (!up()) { if (t == tok && !retry()) st = "error"; return; }
             try {
+                unmute();
                 if (vol >= 0 && volDone) setVol(vol / 100.0);
                 if (!took(u)) {
                     JSONArray items = new JSONArray().put(item(u, title, start));
@@ -386,11 +411,12 @@ class CastOut implements SpeakerOut {
 
         void close(final boolean now) {
             if (closed) return; closed = true; alive = false;
-            final Link l = link; final String sid = sessionId; final double b = before;
+            final Link l = link; final String sid = sessionId; final double b = before; final boolean mh = muteHeld; muteHeld = false; if (mh) prefs.edit().remove("castMutedBy").apply();
             if (l == null) return;
             new Thread(new Runnable() { @Override public void run() {
                 try {
                     if (sid != null) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "STOP").put("requestId", 99999).put("sessionId", sid));
+                    if (mh) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99997).put("volume", new JSONObject().put("muted", false)));   /* never leave it muted */
                     if (b >= 0) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99998).put("volume", new JSONObject().put("level", b)));
                 } catch (Exception ignored) { }
                 l.close();
@@ -406,9 +432,10 @@ class CastOut implements SpeakerOut {
             try {
                 link = new Link(d);
                 link.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req));
-                link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", ++req).put("appId", APP));
+                linkAt = System.currentTimeMillis();
                 while (alive) {
                     long now = System.currentTimeMillis();
+                    if (!launched && transport == null && now - linkAt > 2000) launch(false);   /* no status came: launch as before */
                     if (now - beat > 5000) { beat = now; link.send("receiver-0", NS_BEAT, new JSONObject().put("type", "PING")); }
                     boolean busy = "playing".equals(st) || "buffering".equals(st) || "connecting".equals(st);
                     if (busy) quietSince = 0; else if (quietSince == 0) quietSince = now; else if (now - quietSince > 30000) break;
@@ -421,7 +448,10 @@ class CastOut implements SpeakerOut {
                     if ("RECEIVER_STATUS".equals(type)) {
                         JSONObject status = j.optJSONObject("status"); if (status == null) continue;
                         JSONObject v = status.optJSONObject("volume");
-                        if (v != null && !volDone && v.has("level")) { before = v.optDouble("level", -1); volDone = true; if (wantVol >= 0) setVol(wantVol / 100.0); }
+                        if (v != null && !volDone && v.has("level")) { before = v.optDouble("level", -1); wasMuted = v.optBoolean("muted", false); volDone = true;
+                            /* muted by us last time and never given back (the app was stopped mid-launch): not the owner's mute */
+                            if (wasMuted && id.equals(prefs.getString("castMutedBy", ""))) { wasMuted = false; link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", false))); }
+                            prefs.edit().remove("castMutedBy").apply(); }
                         JSONArray apps = status.optJSONArray("applications");
                         boolean ours = false;
                         if (apps != null) for (int k = 0; k < apps.length(); k++) {
@@ -435,6 +465,8 @@ class CastOut implements SpeakerOut {
                             }
                         }
                         if (transport != null && !ours && apps != null) { st = "ended"; break; }   /* someone else took the speaker */
+                        if (!ours && !launched) launch(volDone && !wasMuted);   /* not running yet: launch it (muted, for no chime) */
+                        else if (ours && !launched) { launched = true; if (wantVol >= 0 && volDone) setVol(wantVol / 100.0); }   /* already running: no launch, no chime */
                     } else if ("MEDIA_STATUS".equals(type)) {
                         JSONArray a = j.optJSONArray("status");
                         if (a == null || a.length() == 0) continue;

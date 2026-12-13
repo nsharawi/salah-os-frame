@@ -469,6 +469,19 @@ public class MainActivity extends Activity {
      * back to the screen it just left. So this waits for the network to be usable, and the screen
      * asks again every few seconds, so one call landing early costs nothing.
      */
+    /** A key press the page's sound can ride on: Cromite (the MWE's WebView) lets media play only after a user
+     *  activation, whatever setMediaPlaybackRequiresUserGesture says. A Shift press through the view's own input
+     *  is a trusted keydown (an activation) that the page ignores. autoplay.js asks for it when play() is refused,
+     *  so a scheduled adhkar, an order from the phone remote or a long surah plays natively instead of being decoded. */
+    void soundGesture() {
+        runOnUiThread(() -> { try {
+            View v = engine != null ? engine.view() : null; if (v == null) return;
+            long t = android.os.SystemClock.uptimeMillis();
+            v.dispatchKeyEvent(new android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_SHIFT_LEFT, 0));
+            v.dispatchKeyEvent(new android.view.KeyEvent(t, t + 20, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_SHIFT_LEFT, 0));
+        } catch (Throwable ignored) { } });
+    }
+
     void tryHome() {
         runOnUiThread(new Runnable() {
             @Override public void run() {

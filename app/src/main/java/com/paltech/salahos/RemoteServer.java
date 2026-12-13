@@ -229,6 +229,16 @@ final class RemoteServer {
         return "{\"error\":\"order\"}";
     }
 
+    /** Multicast on while phones use the remote, so the WebView can also find a phone by its name.local address. */
+    private android.net.wifi.WifiManager.MulticastLock mlock;
+    synchronized void hold() {
+        try {
+            if (mlock != null) return;
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) act.getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
+            if (wm != null) { mlock = wm.createMulticastLock("salahos-remote"); mlock.setReferenceCounted(false); mlock.acquire(); }
+        } catch (Throwable t) { Log.w(TAG, "multicast: " + t); }
+    }
+
     // ---- helpers ---------------------------------------------------------------------------
 
     /** The frame's IPv4 address on its Wi-Fi (wlan0), or "". */

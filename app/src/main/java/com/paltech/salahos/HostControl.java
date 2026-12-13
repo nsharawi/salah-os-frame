@@ -261,6 +261,10 @@ public class HostControl {
     @JavascriptInterface
     public String remoteCmd(String c, String v) { return trusted ? remote.cmd(c, v) : "{\"error\":\"trust\"}"; }
 
+    /** The frame's Wi-Fi address, put in the direct link's answer so a phone can reach the frame without multicast. */
+    @JavascriptInterface
+    public String remoteIp() { if (!trusted) return ""; remote.hold(); return RemoteServer.wifiIp(); }
+
     /** {off, bl, vol, ssid}, added to the page's own state for the phone. */
     @JavascriptInterface
     public String remoteExtra() { return trusted ? remote.extra() : "{}"; }

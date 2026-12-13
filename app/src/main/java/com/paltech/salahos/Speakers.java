@@ -62,9 +62,18 @@ final class Speakers {
         for (SpeakerOut s : all) s.pick(!id.isEmpty() && s.owns(id) ? id : "");
     }
 
+    /* Play on changed mid-sound: the kind of speaker playing now carries on until the new one plays */
+    private volatile SpeakerOut leaving;
+    private volatile long leaveBy;
+
     int play(String id, String url, String title, int vol, double start, String next) {
         SpeakerOut s = of(id);
-        if (s != on) { on.stop(); on = s; }
+        if (leaving == s) leaving = null;
+        if (s != on) {
+            SpeakerOut l0 = leaving; leaving = null; if (l0 != null) l0.stop();
+            if (on.state().contains("\"st\":\"playing\"")) { leaving = on; leaveBy = System.currentTimeMillis() + 15000; } else on.stop();
+            on = s;
+        }
         return s.play(id, url, title, vol, start, next);
     }
 
@@ -72,7 +81,12 @@ final class Speakers {
     void resume() { on.resume(); }
     void seek(double sec) { on.seek(sec); }
     void rate(double r) { on.rate(r); }
-    String state() { return on.state(); }
-    void stop() { for (SpeakerOut s : all) s.stop(); }
+    String state() {
+        String st = on.state();
+        SpeakerOut l = leaving;
+        if (l != null && (st.contains("\"st\":\"playing\"") || st.contains("\"st\":\"error\"") || System.currentTimeMillis() > leaveBy)) { leaving = null; l.stop(); }
+        return st;
+    }
+    void stop() { leaving = null; for (SpeakerOut s : all) s.stop(); }
     void volume(String id, int v) { of(id).volume(id, v); }
 }

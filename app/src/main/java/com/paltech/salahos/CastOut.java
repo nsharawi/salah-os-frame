@@ -178,6 +178,14 @@ class CastOut implements SpeakerOut {
     private final java.util.concurrent.ExecutorService work = java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile Conn conn;
     private volatile int tok;
+    private volatile Conn leaving;   /* the speaker handing over: closed once the new one plays, or after leaveBy */
+    private volatile long leaveBy;
+
+    private void letGo(Conn c) {
+        Conn l = leaving;
+        if (l == null) return;
+        if (c == null || "playing".equals(c.st) || "error".equals(c.st) || System.currentTimeMillis() > leaveBy) { leaving = null; l.close(true); }
+    }
 
     /** Starts url on the speaker from start (s); next = the sound that follows (or ""); vol 0-100, -1 leaves it. */
     public int play(final String id, final String url, final String title, final int vol, final double start, final String next) {
@@ -185,7 +193,13 @@ class CastOut implements SpeakerOut {
         final int t = ++tok;
         Conn c0 = conn;
         if (c0 != null && c0.usable() && c0.dev.id.equals(id)) c0.expect(t, url, start);
-        else { if (c0 != null) c0.close(true); Conn n = new Conn(id); n.expect(t, url, start); conn = n; }
+        else {
+            Conn l0 = leaving; leaving = null; if (l0 != null && l0 != c0) l0.close(true);
+            /* another speaker: the one playing now carries on until the new one plays (Play on changed mid-sound) */
+            if (c0 != null && !c0.closed && "playing".equals(c0.st)) { leaving = c0; leaveBy = System.currentTimeMillis() + 15000; }
+            else if (c0 != null) c0.close(true);
+            Conn n = new Conn(id); n.expect(t, url, start); conn = n;
+        }
         work.execute(new Runnable() { @Override public void run() { Conn c = conn; if (c != null) c.load(t, url, title, vol, start, next); } });
         return t;
     }
@@ -203,11 +217,12 @@ class CastOut implements SpeakerOut {
         try { c.media("SET_PLAYBACK_RATE", new JSONObject().put("playbackRate", Math.max(.5, Math.min(2, r)))); } catch (Exception ignored) { } } }); }
 
     /** Ends whatever plays and closes the receiver app now. */
-    public void stop() { ++tok; Conn c = conn; conn = null; if (c != null) c.close(true); }   /* the page gave up on it (it plays on the frame now): nothing queued or retried may start it on the speaker after this */
+    public void stop() { ++tok; Conn c = conn; conn = null; if (c != null) c.close(true); Conn l = leaving; leaving = null; if (l != null) l.close(true); }   /* the page gave up on it (it plays on the frame now): nothing queued or retried may start it on the speaker after this */
 
     /** {"tok":n,"st":"connecting|buffering|playing|paused|ended|error|idle","pos":s,"at":ms,"rate":r,"dur":s} */
     public String state() {
         Conn c = conn;
+        letGo(c);
         if (c == null) return "{\"tok\":" + tok + ",\"st\":\"idle\"}";
         return "{\"tok\":" + c.tok + ",\"st\":\"" + c.st + "\",\"pos\":" + c.pos + ",\"at\":" + c.posAt + ",\"rate\":" + c.rate + ",\"dur\":" + c.dur + "}";
     }

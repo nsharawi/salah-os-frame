@@ -11,43 +11,31 @@ import android.view.WindowManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
-import java.net.ServerSocket;
-import java.net.Socket;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Collections;
 import java.util.Locale;
 
 /**
- * The phone remote (Dean, Dec 2026): a phone on the same Wi-Fi opens a page the frame serves itself and works the frame
- * from there. Nothing to install, and the page updates with the app.
+ * The phone remote (Dean, Dec 2026): a phone opens https://app.salahos.com/remote and works the frame from there.
+ * Nothing to install, no address to type and no "Not secure" page: the page (js/display.js, PFRemote on the frame)
+ * swaps one WebRTC offer and answer with the phone through Firestore, then the two talk directly over the Wi-Fi.
+ * This class keeps what must stay in the app: pairing, the paired phones and the screen cover.
  *
  * Only someone standing at the frame can pair a phone: the Remote button on the frame shows a QR code with a six-digit
  * code that works once, for five minutes. The phone trades it for a long random key, which it keeps; every later
- * request carries the key, and the frame keeps only the key's hash. Being on the Wi-Fi is not enough.
+ * request carries the key, and the frame keeps only the key's hash.
  *
- *   GET  /            the remote page (assets/remote.html)
- *   GET  /font.ttf    Cairo, so the page looks like the frame even with no internet
- *   POST /pair        {code, name} -> {key}
- *   GET  /state       the frame's state for the page (X-Key)
- *   POST /cmd         {c, v} an order (X-Key)
+ *   remotePair(code, name) -> {key}       remoteWho(key) -> {id, name} or ""
+ *   remoteCmd(c, v)  screen on/off, wake, restart, power     remoteExtra() -> {off, bl, vol, ssid}
  *
- * The page on the frame (js/display.js, PFRemote) carries the orders out with the functions its own buttons use, and
- * sends its state here whenever it changes. The screen cover and Restart are handled here, in the app.
- *
- * One thread, one request at a time, like the setup server. It answers only on the frame's own Wi-Fi address (never
- * on the setup hotspot), and runs only while the Remote card is open or a phone is paired.
+ * (Named for the LAN server it was at first; it serves nothing now.)
  */
 final class RemoteServer {
     private static final String TAG = "SalahRemote";
-    static final int PORT = 8642;
     private static final long CODE_LIFE = 5 * 60 * 1000L;
     private static final int MAX_TRIES = 5;
     private static final long REST = 60 * 1000L;
@@ -56,8 +44,6 @@ final class RemoteServer {
     private final MainActivity act;
     private final HostControl host;
     private final SharedPreferences prefs;
-    private ServerSocket socket;
-    private volatile boolean running;
 
     private volatile String code = "";
     private volatile long codeUntil = 0;
@@ -73,50 +59,25 @@ final class RemoteServer {
 
     // ---- life ------------------------------------------------------------------------------
 
-    /** Start if a phone is paired (called at start-up). */
-    void resume() { if (phones().length() > 0) try { start(); } catch (Throwable t) { Log.w(TAG, "start: " + t); } }
-
-    synchronized void start() throws IOException {
-        if (running) return;
-        socket = new ServerSocket(PORT);
-        socket.setSoTimeout(1000);
-        running = true;
-        Thread t = new Thread(new Runnable() { @Override public void run() { loop(); } }, "salah-remote");
-        t.setDaemon(true);
-        t.start();
-        Log.i(TAG, "remote listening on " + PORT);
-    }
-
-    synchronized void stop() {
-        running = false;
-        try { if (socket != null) socket.close(); } catch (Throwable ignored) { }
-        socket = null;
-    }
-
-    /** The Remote card opened: a fresh code, and what the card shows. */
+    /** The Remote card opened: a fresh code, and what the card shows (the page makes the link). */
     String open() {
-        try { start(); } catch (Throwable t) { Log.w(TAG, "start: " + t); return "{\"error\":\"server\"}"; }
+        if (wifiIp().isEmpty()) return "{\"error\":\"wifi\"}";
         code = String.format(Locale.US, "%06d", new SecureRandom().nextInt(1000000));
         codeUntil = SystemClock.elapsedRealtime() + CODE_LIFE;
         wrong = 0;
-        String ip = wifiIp();
         try {
             JSONObject o = new JSONObject();
-            o.put("ip", ip);
-            o.put("port", PORT);
             o.put("code", code);
             o.put("life", CODE_LIFE / 1000);
             o.put("ssid", FrameWifi.ssid(act));
-            o.put("url", ip.isEmpty() ? "" : "http://" + ip + ":" + PORT + "/#" + code);
             return o.toString();
         } catch (Throwable t) { return "{}"; }
     }
 
-    /** The Remote card closed: the code stops working; with no phone paired the server stops too. */
+    /** The Remote card closed: the code stops working. */
     void close() {
         code = "";
         codeUntil = 0;
-        if (phones().length() == 0) stop();
     }
 
     /** When a phone last paired (ms since boot), so the card can say it worked. */
@@ -153,7 +114,13 @@ final class RemoteServer {
             for (int i = 0; i < a.length(); i++) { JSONObject p = a.optJSONObject(i); if (p != null && !id.equals(p.optString("id"))) keep.put(p); }
             save(keep);
         }
-        if (phones().length() == 0 && code.isEmpty()) stop();
+    }
+
+    /** {id, name} of the phone this key belongs to, or "". */
+    String whoJson(String key) {
+        JSONObject p = who(key);
+        if (p == null) return "";
+        try { JSONObject o = new JSONObject(); o.put("id", p.optString("id")); o.put("name", p.optString("name")); return o.toString(); } catch (Throwable t) { return ""; }
     }
 
     /** The phone this key belongs to, or null. Notes when it was last seen (at most once a minute). */
@@ -172,11 +139,11 @@ final class RemoteServer {
         return null;
     }
 
-    private synchronized String pair(String body) {
+    synchronized String pair(String c, String name) {
         long now = SystemClock.elapsedRealtime();
         if (now < restUntil) return "{\"error\":\"rest\",\"wait\":" + ((restUntil - now) / 1000 + 1) + "}";
-        String c = "", name = "";
-        try { JSONObject o = new JSONObject(body); c = o.optString("code").replaceAll("\\D", ""); name = o.optString("name"); } catch (Throwable ignored) { }
+        c = c == null ? "" : c.replaceAll("\\D", "");
+        if (name == null) name = "";
         if (code.isEmpty() || now > codeUntil) return "{\"error\":\"expired\"}";
         if (!code.equals(c)) {
             if (++wrong >= MAX_TRIES) { wrong = 0; restUntil = now + REST; }
@@ -235,77 +202,12 @@ final class RemoteServer {
 
     boolean covered() { return covered; }
 
-    // ---- requests --------------------------------------------------------------------------
+    // ---- orders the app keeps ------------------------------------------------------------
 
-    private void loop() {
-        while (running) {
-            Socket c = null;
-            try {
-                c = socket.accept();
-                c.setSoTimeout(8000);
-                serve(c);
-            } catch (java.net.SocketTimeoutException e) {
-                /* nobody knocked; go round again so stop() is noticed */
-            } catch (Throwable t) {
-                if (running) Log.w(TAG, "request failed: " + t);
-            } finally {
-                try { if (c != null) c.close(); } catch (Throwable ignored) { }
-            }
-        }
-    }
-
-    private void serve(Socket c) throws IOException {
-        /* Only on the home Wi-Fi: the address the phone reached must be the frame's own Wi-Fi address, so nothing
-           arrives over the setup hotspot (or any other way in). */
-        InetAddress local = c.getLocalAddress();
-        String ip = wifiIp();
-        if (ip.isEmpty() || local == null || !ip.equals(local.getHostAddress())) return;
-
-        InputStream in = c.getInputStream();
-        OutputStream out = c.getOutputStream();
-        ByteArrayOutputStream head = new ByteArrayOutputStream();
-        int last4 = 0, b;
-        while ((b = in.read()) >= 0) {
-            head.write(b);
-            last4 = (last4 << 8) | b;
-            if (last4 == 0x0d0a0d0a || head.size() > 8192) break;
-        }
-        String[] lines = head.toString("UTF-8").split("\r?\n");
-        String[] first = lines.length > 0 ? lines[0].split(" ") : new String[0];
-        if (first.length < 2) return;
-        String method = first[0], path = first[1];
-        int q = path.indexOf('?');
-        if (q >= 0) path = path.substring(0, q);
-        int len = 0;
-        String key = "";
-        for (String l : lines) {
-            int colon = l.indexOf(':');
-            if (colon <= 0) continue;
-            String k = l.substring(0, colon).trim(), v = l.substring(colon + 1).trim();
-            if (k.equalsIgnoreCase("Content-Length")) try { len = Integer.parseInt(v); } catch (Throwable ignored) { }
-            else if (k.equalsIgnoreCase("X-Key")) key = v;
-        }
-        String body = "";
-        if (len > 0 && len < 8192) {
-            byte[] buf = new byte[len];
-            int got = 0;
-            while (got < len) { int n = in.read(buf, got, len - got); if (n < 0) break; got += n; }
-            body = new String(buf, 0, got, "UTF-8");
-        }
-
-        if ("GET".equals(method) && ("/".equals(path) || "/index.html".equals(path))) { sendAsset(out, "remote.html", "text/html; charset=utf-8"); return; }
-        if ("GET".equals(method) && "/font.ttf".equals(path)) { sendAsset(out, "fonts/Cairo.ttf", "font/ttf"); return; }
-        if ("POST".equals(method) && "/pair".equals(path)) { send(out, 200, pair(body)); return; }
-
-        if (who(key) == null) { send(out, 401, "{\"error\":\"key\"}"); return; }
-        if ("GET".equals(method) && "/state".equals(path)) { send(out, 200, stateJson()); return; }
-        if ("POST".equals(method) && "/cmd".equals(path)) { send(out, 200, order(body)); return; }
-        send(out, 404, "{}");
-    }
-
-    private String stateJson() {
+    /** What the page adds to its own state for the phone. */
+    String extra() {
         try {
-            JSONObject o = new JSONObject(pageState);
+            JSONObject o = new JSONObject();
             o.put("off", covered);
             o.put("bl", host.backLight());
             o.put("vol", host.volumePct());
@@ -314,34 +216,17 @@ final class RemoteServer {
         } catch (Throwable t) { return "{}"; }
     }
 
-    /** The orders the page understands, and the two the app keeps for itself. */
-    private static final java.util.Set<String> PAGE = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "vol", "bl", "fm", "nav", "app", "np", "spk", "key", "txt", "q", "ak", "al", "lock"));
-
     /** The frame has a PIN: Restart and Power off stay on the frame (the remote page hides them too). */
     private boolean pinned() { try { return new JSONObject(pageState).optBoolean("lock"); } catch (Throwable t) { return false; } }
 
-    private String order(String body) {
-        String cmd; Object v;
-        try { JSONObject o = new JSONObject(body); cmd = o.optString("c"); v = o.opt("v"); } catch (Throwable t) { return "{\"error\":\"bad\"}"; }
-        if ("screen".equals(cmd)) { cover("off".equals(v)); return "{\"ok\":true}"; }
-        if ("restart".equals(cmd) || "power".equals(cmd)) {
+    /** screen on|off (the cover), wake (any other order lifts the cover), restart, power. The page checked the key. */
+    String cmd(String c, String v) {
+        if ("screen".equals(c)) { cover("off".equals(v)); return "{\"ok\":true}"; }
+        if ("wake".equals(c)) { if (covered) cover(false); return "{\"ok\":true}"; }
+        if ("restart".equals(c) || "power".equals(c)) {
             if (pinned()) return "{\"error\":\"lock\"}";
-            host.powerFromRemote("power".equals(cmd) ? "shutdown" : "reboot"); return "{\"ok\":true}"; }
-        if (!PAGE.contains(cmd)) return "{\"error\":\"order\"}";
-        if (covered) cover(false);           /* any other order wakes the screen, so its result can be seen */
-        final String js;
-        try {
-            JSONObject o = new JSONObject();
-            o.put("c", cmd);
-            o.put("v", v == null ? JSONObject.NULL : v);
-            js = "window.PFRemote&&PFRemote.run(" + o + ")";
-        } catch (Throwable t) { return "{\"error\":\"bad\"}"; }
-        act.runOnUiThread(new Runnable() { @Override public void run() {
-            Engine e = act.mainEngine();
-            if (e != null) e.eval(js, new android.webkit.ValueCallback<String>() { @Override public void onReceiveValue(String s) { } });
-        } });
-        return "{\"ok\":true}";
+            host.powerFromRemote("power".equals(c) ? "shutdown" : "reboot"); return "{\"ok\":true}"; }
+        return "{\"error\":\"order\"}";
     }
 
     // ---- helpers ---------------------------------------------------------------------------
@@ -366,37 +251,5 @@ final class RemoteServer {
             for (byte x : d) b.append(String.format(Locale.US, "%02x", x));
             return b.toString();
         } catch (Throwable t) { return ""; }
-    }
-
-    private void send(OutputStream out, int code, String json) throws IOException {
-        byte[] data = json.getBytes("UTF-8");
-        String headers = "HTTP/1.1 " + code + (code == 200 ? " OK" : code == 401 ? " Unauthorized" : " Error") + "\r\n"
-                + "Content-Type: application/json; charset=utf-8\r\n"
-                + "Content-Length: " + data.length + "\r\n"
-                + "Cache-Control: no-store\r\n"
-                + "Connection: close\r\n\r\n";
-        out.write(headers.getBytes("UTF-8"));
-        out.write(data);
-        out.flush();
-    }
-
-    private void sendAsset(OutputStream out, String name, String type) throws IOException {
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        InputStream in = null;
-        try {
-            in = act.getAssets().open(name);
-            byte[] chunk = new byte[8192];
-            int n;
-            while ((n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
-        } finally { try { if (in != null) in.close(); } catch (Throwable ignored) { } }
-        byte[] data = buf.toByteArray();
-        String headers = "HTTP/1.1 200 OK\r\n"
-                + "Content-Type: " + type + "\r\n"
-                + "Content-Length: " + data.length + "\r\n"
-                + (type.startsWith("font") ? "Cache-Control: max-age=604800\r\n" : "Cache-Control: no-store\r\n")
-                + "Connection: close\r\n\r\n";
-        out.write(headers.getBytes("UTF-8"));
-        out.write(data);
-        out.flush();
     }
 }

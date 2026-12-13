@@ -43,6 +43,8 @@ class BtOut {
     private BluetoothA2dp a2dp;
     private boolean scanning, rcv;
     private volatile String bonding = "", failed = "";
+    /** until when NavAccess may press Pair on Android's pairing box (a pairing this frame asked for) */
+    static volatile long pairUntil;
 
     BtOut(Context c, SharedPreferences p) {
         ctx = c.getApplicationContext(); prefs = p;
@@ -160,6 +162,8 @@ class BtOut {
             BluetoothDevice d = a.getRemoteDevice(mac);
             if (d.getBondState() == BluetoothDevice.BOND_BONDED) { pick(mac); return; }
             bonding = mac;
+            NavAccess.ensure(ctx);   /* it presses Pair on Android's pairing box */
+            pairUntil = System.currentTimeMillis() + 60000;
             if (!d.createBond()) { bonding = ""; failed = mac; }
         } catch (Throwable t) { bonding = ""; failed = mac; Log.w(TAG, "pair: " + t); }
     }

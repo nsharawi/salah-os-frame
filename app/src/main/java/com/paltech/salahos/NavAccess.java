@@ -12,6 +12,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 
@@ -109,7 +110,26 @@ public class NavAccess extends AccessibilityService {
         if (Tech.isOpen(this) && !MainActivity.resumed) showBar();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
+    /**
+     * Pairing a Bluetooth speaker from Settings, Play on (BtOut.pair): Android's own Settings app puts up its
+     * "Pair with ...?" box, which nobody at a frame should have to answer (and whose contacts tick means nothing
+     * here). For the minute after the frame asks to pair, and only in that box, press its Pair button (the
+     * dialog's positive button), leaving the contacts tick off. Nothing else is read or pressed.
+     */
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        try {
+            if (e == null || System.currentTimeMillis() > BtOut.pairUntil) return;
+            CharSequence pk = e.getPackageName();
+            if (pk == null || !"com.android.settings".contentEquals(pk)) return;
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return;
+            java.util.List<AccessibilityNodeInfo> b = root.findAccessibilityNodeInfosByViewId("android:id/button1");
+            if (b != null && !b.isEmpty() && b.get(0).isEnabled()) {
+                b.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                BtOut.pairUntil = 0;
+            }
+        } catch (Throwable ignored) { }
+    }
     @Override public void onInterrupt() { }
 
     private int dp(float v) {

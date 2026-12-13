@@ -14,6 +14,8 @@
     <!-- Bluetooth setup (BleSetup): a frame not yet on Wi-Fi takes it from the buyer's phone -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <!-- Granted only where the MWE image installs the app as a privileged app (priv-app + allowlist): pairs a speaker without Android's box -->
+    <uses-permission android:name="android.permission.BLUETOOTH_PRIVILEGED" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

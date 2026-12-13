@@ -49,7 +49,7 @@ final class FrameWifi {
      * since the two amount to the same thing. The owner can give itself that, and switch location
      * on, without anyone being asked - there is nobody at a frame to ask.
      */
-    private static void ready(Context ctx) {
+    static void ready(Context ctx) {
         try {
             DevicePolicyManager dpm = (DevicePolicyManager) ctx.getSystemService(Context.DEVICE_POLICY_SERVICE);
             ComponentName me = new ComponentName(ctx, Admin.class);

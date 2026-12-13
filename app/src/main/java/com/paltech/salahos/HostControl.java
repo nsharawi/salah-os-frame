@@ -55,6 +55,10 @@ public class HostControl {
 
     /** Play on a Google Home / Nest speaker (see CastOut). */
     final CastOut cast;
+    /** Play on a Bluetooth speaker (see BtOut; classic Bluetooth frames only). */
+    final BtOut bt;
+    /** Pause a Google TV / Android TV while the adhan or adhkar plays (see TvOut). */
+    final TvOut tv;
 
     /** The Quran recitations kept on the frame (see QuranStore). */
     final QuranStore quran;
@@ -111,6 +115,8 @@ public class HostControl {
         quran = new QuranStore(a);
         cast = new CastOut(a, prefs);
         remote = new RemoteServer(a, this, prefs);
+        bt = new BtOut(a, prefs);
+        tv = new TvOut(a, prefs);
         if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
@@ -395,6 +401,70 @@ public class HostControl {
 
     @JavascriptInterface
     public void castStop() { if (trusted) cast.stop(); }
+
+    /* ---- Play on a Bluetooth speaker (js/cast.js). Connected, it is the frame's whole sound output. ---- */
+
+    /** true when this frame can play on a Bluetooth speaker (classic Bluetooth: the MWE, not the Onn). */
+    @JavascriptInterface
+    public boolean btOk() { return BtOut.ok(); }
+
+    /** Looks for speakers nearby for about 12 s. */
+    @JavascriptInterface
+    public void btScan() { if (trusted) bt.scan(); }
+
+    /** {ok, scanning, bonding, failed, paired: [{id, name, on}], found: [{id, name}]} */
+    @JavascriptInterface
+    public String btList() { return trusted ? bt.list() : "{}"; }
+
+    /** Pairs a speaker found nearby; paired, it is picked and connected. */
+    @JavascriptInterface
+    public void btPair(String id) { if (trusted) bt.pair(id); }
+
+    /** The Bluetooth speaker sound goes to; "" = none (the frame, or a Cast speaker). */
+    @JavascriptInterface
+    public void btPick(String id) { if (trusted) bt.pick(id == null ? "" : id); }
+
+    /** Bluetooth on or off. */
+    @JavascriptInterface
+    public void btEnable(boolean on) { if (trusted) bt.enable(on); }
+
+    /** Forgets a paired speaker. */
+    @JavascriptInterface
+    public void btForget(String id) { if (trusted) bt.forget(id); }
+
+    /* ---- Pause the TV (Google TV / Android TV on the same Wi-Fi; TvOut). ---- */
+
+    /** Looks for TVs for about 20 s. */
+    @JavascriptInterface
+    public void tvScan() { if (trusted) tv.scan(); }
+
+    /** {scanning, found: [{id, name}], tv: {id, name} | null, pair: idle|busy|code|ok|bad|fail, who} */
+    @JavascriptInterface
+    public String tvList() { return trusted ? tv.list() : "{}"; }
+
+    /** Asks a TV found nearby to pair: it shows a code on screen. */
+    @JavascriptInterface
+    public void tvPair(String id) { if (trusted) tv.pair(id == null ? "" : id); }
+
+    /** The code the TV shows; right, the TV is paired. */
+    @JavascriptInterface
+    public void tvCode(String code) { if (trusted) tv.code(code); }
+
+    /** Stops a pairing in progress. */
+    @JavascriptInterface
+    public void tvCancel() { if (trusted) tv.cancelPair(); }
+
+    /** Forgets the paired TV. */
+    @JavascriptInterface
+    public void tvForget() { if (trusted) tv.forget(); }
+
+    /** One press on the paired TV: "pause" or "play". */
+    @JavascriptInterface
+    public void tvKey(final String k) {
+        if (!trusted) return;
+        final int code = "play".equals(k) ? TvOut.KEY_PLAY : TvOut.KEY_PAUSE;
+        new Thread(() -> tv.key(code)).start();
+    }
 
     /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */
 

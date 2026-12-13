@@ -469,6 +469,22 @@ public class MainActivity extends Activity {
      * back to the screen it just left. So this waits for the network to be usable, and the screen
      * asks again every few seconds, so one call landing early costs nothing.
      */
+    /** A touch the page's sound can ride on: Cromite (the MWE's WebView) lets media play only after a user activation,
+     *  whatever setMediaPlaybackRequiresUserGesture says. A tap through the view's own input at its top-left pixel is a
+     *  trusted activation; autoplay.js swallows that tap's events, so the page never acts on it. autoplay.js asks for it
+     *  when play() is refused, so a scheduled adhkar, an order from the phone remote or a long surah plays natively.
+     *  (A Shift key press was tried first, 13 Dec: modifier keys are not an activation, and it never reached the page.) */
+    void soundGesture() {
+        runOnUiThread(() -> { try {
+            View v = engine != null ? engine.view() : null; if (v == null) return;
+            long t = android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent d = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 1f, 1f, 0);
+            android.view.MotionEvent u = android.view.MotionEvent.obtain(t, t + 30, android.view.MotionEvent.ACTION_UP, 1f, 1f, 0);
+            d.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN); u.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            v.dispatchTouchEvent(d); v.dispatchTouchEvent(u); d.recycle(); u.recycle();
+        } catch (Throwable ignored) { } });
+    }
+
     void tryHome() {
         runOnUiThread(new Runnable() {
             @Override public void run() {

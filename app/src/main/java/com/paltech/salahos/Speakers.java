@@ -21,6 +21,7 @@ final class Speakers {
 
     Speakers(Context c, SharedPreferences p) {
         prefs = p;
+        WifiHold.init(c);
         cast = new CastOut(c, p);
         upnp = new UpnpOut(c, p);
         raop = new RaopOut(c, p);

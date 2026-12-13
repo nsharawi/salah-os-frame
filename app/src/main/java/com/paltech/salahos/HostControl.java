@@ -186,6 +186,10 @@ public class HostControl {
         am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * pct / 100f), 0);
     }
 
+    /** For autoplay.js: a tap the page never sees, so the WebView lets the next play() through (MainActivity.soundGesture). */
+    @JavascriptInterface
+    public void soundGesture() { act.soundGesture(); }
+
     @JavascriptInterface
     public String state() {
         AudioManager am = audio();

@@ -1105,6 +1105,7 @@ public class HostControl {
     public void hotBegin() { netBegin(true); }
 
     private void netBegin(boolean iphone) {
+        Log.i(TAG, "netBegin iphone=" + iphone + " local=" + local + " phase=" + netPhase);
         if (!local) return;
         lohsWanted = iphone || new java.io.File("/data/local/tmp/salah-lohs").exists();
         if ("ready".equals(netPhase) || "working".equals(netPhase)) return;
@@ -1229,7 +1230,7 @@ public class HostControl {
     private void bringUpHotspot() {
         try {
             if (!controlReady() && !openChannelForSetup()) {
-                netWhy = "this frame cannot control its own Wi-Fi";
+                netWhy = "this frame cannot control its own Wi-Fi"; Log.w(TAG, "hotspot: " + netWhy);
                 netPhase = "error";
                 return;
             }

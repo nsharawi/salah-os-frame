@@ -606,7 +606,16 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
   }
   function bleFirst() {
     if (!F || !F.bleBegin || !F.bleInfo) return false;
-    try { F.bleBegin(); BLE = true; if (!JSON.parse(F.bleInfo()).on) return false; } catch (e) { return false; }
+    var b0; try { F.bleBegin(); BLE = true; b0 = JSON.parse(F.bleInfo()); } catch (e) { return false; }
+    if (!b0.on && !b0.waking) return false;
+    if (!b0.on) {   /* Bluetooth was off: the app is turning it on; wait for it (up to 12 s) rather than the hotspot */
+      stage('Just a moment', t('Getting everything ready.'), false);
+      clearInterval(TICK); var w0 = Date.now();
+      TICK = setInterval(function () { var bi = {}; try { F.bleBegin(); bi = JSON.parse(F.bleInfo()); } catch (e) { }
+        if (bi.on) { clearInterval(TICK); bleFirst(); return; }
+        if (!bi.waking || Date.now() - w0 > 12000) { clearInterval(TICK); phoneSetup(); } }, 500);
+      return true;
+    }
     clearInterval(TICK);
     bleTick();
     TICK = setInterval(function () {
@@ -940,7 +949,8 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
       return true;
     }
     /* one QR code: it opens the phone's setup and carries this frame's key fingerprint, so there is no second scan */
-    var url = 'https://app.salahos.com/ble' + (lang === 'ar' ? '?hl=ar' : '') + (b.fp ? '#k=' + b.fp : '');
+    var wb = ''; try { wb = F && F.webBuild ? String(F.webBuild() || '') : ''; } catch (e) { }   /* a test copy opens its own test build's page */
+    var url = 'https://app.salahos.com/' + (wb ? 't/' + wb + '/' : '') + 'ble' + (lang === 'ar' ? '?hl=ar' : '') + (b.fp ? '#k=' + b.fp + (b.tag ? '&n=' + b.tag : '') : '');
     if (id('bqr').getAttribute('data-u') !== url && window.SalahQR) { id('bqr').innerHTML = SalahQR.svg(url); id('bqr').setAttribute('data-u', url); }
     if (!CHIMED.hello) { CHIMED.hello = 1; chime(1); }
     /* a phone has found the frame: the QR card pulses once to say so */

@@ -552,7 +552,7 @@ public class HostControl {
                         else if ("scan".equals(op)) wifiOut = FrameWifi.scan(act);
                         else if ("connect".equals(op)) wifiOut = FrameWifi.connect(act, ssid, sec, pass);
                         /* Settings › System › Reset options › Reset Wi-Fi: every saved network, forgotten */
-                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); wifiOut = "forgot all"; }
+                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); prefs.edit().putBoolean("net_done", false).apply(); wifiOut = "forgot all"; }   /* no network now: setup (Bluetooth with the phone too) opens again */
                         else wifiOut = FrameWifi.forget(act, ssid);
                         if ("connect".equals(op) && wifiOut.toLowerCase().contains("connected to")) markNetDone();
                     } catch (Throwable t) {
@@ -878,6 +878,10 @@ public class HostControl {
     @JavascriptInterface
     public String versionName() { return localName(); }
 
+    /** The web test build this test copy opens ("" on a real frame, which opens the live site). */
+    @JavascriptInterface
+    public String webBuild() { return BuildConfig.WEB; }
+
     /** A small JPEG of what the display shows right now, base64, for the Frames list in the admin console.
      *  It draws the app's own view, so it needs no screen-capture permission and never sees other apps.
      *  Empty when it cannot be made. Called from the page's check-in, about once an hour. */
@@ -1186,7 +1190,10 @@ public class HostControl {
     /** Starts advertising "Salah OS Setup" for a phone to hand over the Wi-Fi. For a frame that cannot raise a hotspot (the MWE). */
     @JavascriptInterface
     public void bleBegin() {
-        if (!local || netDone()) return;
+        /* Only a frame that is online already has nothing to set up. The net_done mark alone is not enough: it stays after
+           Reset Wi-Fi or a lost network, and then the page fell to the hotspot, which Android refuses on the MWE (14 Dec 2026). */
+        if (!local || (netDone() && act.hasNetwork())) { Log.i("BleSetup", "not started: online"); return; }
+        Log.i("BleSetup", "starting Bluetooth setup");
         BleSetup.start(act, this, ssid -> act.onBleJoined(ssid));
     }
 

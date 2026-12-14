@@ -1190,7 +1190,10 @@ public class HostControl {
     /** Starts advertising "Salah OS Setup" for a phone to hand over the Wi-Fi. For a frame that cannot raise a hotspot (the MWE). */
     @JavascriptInterface
     public void bleBegin() {
-        if (!local || netDone()) return;
+        /* Only a frame that is online already has nothing to set up. The net_done mark alone is not enough: it stays after
+           Reset Wi-Fi or a lost network, and then the page fell to the hotspot, which Android refuses on the MWE (14 Dec 2026). */
+        if (!local || (netDone() && act.hasNetwork())) { Log.i("BleSetup", "not started: online"); return; }
+        Log.i("BleSetup", "starting Bluetooth setup");
         BleSetup.start(act, this, ssid -> act.onBleJoined(ssid));
     }
 

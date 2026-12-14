@@ -147,7 +147,7 @@ final class BleSetup {
             BluetoothGattService svc = new BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY);
             svc.addCharacteristic(ch);
             server = m.openGattServer(ctx, new Callback());
-            if (server == null) return false;
+            if (server == null) { Log.w(T, "no GATT server: no Bluetooth setup"); return false; }
             server.addService(svc);
             /* the name a phone's chooser shows; the frame's own name goes back when setup ends */
             oldName = a.getName();

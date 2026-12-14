@@ -533,7 +533,7 @@ public class MainActivity extends Activity {
     boolean online() { return hasNetwork(); }
 
     /** Whether anything is carrying traffic right now; not whether the site can be reached. */
-    private boolean hasNetwork() {
+    boolean hasNetwork() {
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm == null) return true;              /* cannot tell: behave as before */

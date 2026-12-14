@@ -17,13 +17,13 @@
    font cannot come from anywhere else. One file holds every weight. */
 @font-face{font-family:"Cairo";src:url("fonts/Cairo.ttf") format("truetype");font-weight:200 1000;font-style:normal;font-display:block}
 
-:root{
+:root{--err:#BA1A1A;
   --bg:#F5FAFD; --on:#171C1F; --dim:#40484C; --row:#EAEFF1; --line:#70787C; --line-v:#BFC8CC; --err-c:#FFDAD6; --on-err-c:#410002;
   --p:#06677F; --on-p:#FFFFFF; --dlg:#FFFFFF;
   --ok:#0B5133; --ok-bg:#B7F0C8;
   --em:cubic-bezier(.2,0,0,1);
 }
-@media (prefers-color-scheme:dark){:root{--bg:#0F1416;--on:#DEE3E6;--dim:#BFC8CC;--row:#1B2023;--line:#8A9296;--line-v:#40484C;--err-c:#93000A;--on-err-c:#FFDAD6;--p:#88D1EB;--on-p:#003543;--dlg:#252B2D}}
+@media (prefers-color-scheme:dark){:root{--bg:#0F1416;--on:#DEE3E6;--dim:#BFC8CC;--row:#1B2023;--line:#8A9296;--line-v:#40484C;--err-c:#93000A;--on-err-c:#FFDAD6;--err:#FFB4AB;--p:#88D1EB;--on-p:#003543;--dlg:#252B2D}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--on);
   font:400 24px/32px "Cairo",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
@@ -193,6 +193,19 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 #hot.on .wzl{animation:rise .35s var(--emd) both}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
 /* Codes stay perfectly still, so a camera can read them at once (Dean, 14 Dec 2026) */
+/* Every code sits on the same spot as the waiting symbols: its centre at x 840 (centre of the 791 column) and y 400 (cpin in JS) */
+#hot .codebox{position:absolute;inset-inline-start:65.625%;width:640px;margin-inline-start:-320px;top:0}
+#bcap{color:var(--on);font-weight:500}
+/* Wi-Fi list with nothing in it: the symbol (168 px) centred on x 840, y 400, the words under it */
+#net .nst{position:absolute;inset-inline-start:65.625%;top:316px;width:560px;margin-inline-start:-280px;text-align:center}
+#net .nst[hidden]{display:none}
+#net .nst svg{display:block;width:168px;height:168px;margin:0 auto;fill:var(--p);animation:symin 400ms var(--emd) both}
+#net .nst.look svg{animation:symin 400ms var(--emd) both,look 2000ms cubic-bezier(.2,0,0,1) 400ms infinite}
+#net .nst p{margin:24px 0 0;font-size:24px;line-height:36px;color:var(--dim)}
+@keyframes look{0%,100%{opacity:1}50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){#net .nst svg{animation:none !important}}
+/* Next / Show the Wi-Fi code again sit at the foot end, level with Back, as on every setup screen */
+#lnext{position:fixed;inset-block-end:89px;inset-inline-end:65px;height:56px}
 #cqrc:not([hidden]){animation:grow .3s var(--spring) both}
 @keyframes grow{from{opacity:0;transform:scale(.82)}}
 .tiles span{animation:tpop .32s var(--spring) both}.tiles span+span{animation-delay:.07s}
@@ -378,8 +391,8 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
 #wait .tick path{stroke:var(--p)}
 #wait .wave,#wait .hold{width:88px;height:88px}
 #wait .msym{width:88px;height:88px;background:none;color:var(--p);animation:none}
-#wait .msym svg{width:88px;height:88px;animation:none}
-#wait .msym.err{color:var(--on-err-c)}
+#wait .msym svg{width:100%;height:100%}
+#wait .msym.err{color:var(--err)}
 .wbar{position:relative;width:400px;max-width:100%;height:4px;margin-top:32px;border-radius:2px;overflow:hidden;background:var(--row);display:none}
 .wbar.on{display:none}
 #wlong{margin-top:16px}
@@ -435,7 +448,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     <svg class="tick" id="tick" viewBox="0 0 48 48" style="display:none" aria-hidden="true"><circle cx="24" cy="24" r="20"/><path d="M15.5 24.5l6 6L32.5 19"/></svg>
     <svg class="wave" id="wave" viewBox="0 0 48 48" style="display:none" role="progressbar" aria-label="Connecting"><path class="w3" d="M8 20a22 22 0 0 1 32 0"/><path class="w2" d="M13.5 25.5a14 14 0 0 1 21 0"/><path class="w1" d="M19 31a6.5 6.5 0 0 1 10 0"/><circle cx="24" cy="36" r="2.4"/></svg>
     <div class="msym err" id="errc" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M503.5-289.48q9.5-9.48 9.5-23.5t-9.48-23.52q-9.48-9.5-23.5-9.5t-23.52 9.48q-9.5 9.48-9.5 23.5t9.48 23.52q9.48 9.5 23.5 9.5t23.52-9.48ZM453-433h60v-253h-60v253Zm27.27 353q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z"/></svg></div>
-    <svg class="cko" id="mok" style="display:none" viewBox="0 0 168 168" aria-hidden="true"><circle class="ckc" cx="84" cy="84" r="76" pathLength="100"/><path class="ckp" d="M50 86l22 22 46-46" pathLength="100"/></svg>
+    <div class="msym" id="woff" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M805-69 411-463q-54 13-99.5 42T232-357l-63-63q37-37 76.5-65t94.5-50L229-646q-47 23-89 54.5T63-526L0-589q36-37 77-69t84-55l-92-92 43-43 736 736-43 43Zm-388-85q-27-27-27-63t27-63q27-27 63-27t63 27q27 27 27 63t-27 63q-27 27-63 27t-63-27Zm311-203q-33-32-60-51.5T599-447L486-560q95 2 167.5 39T791-420l-63 63Zm169-169q-88-84-192.5-134T480-710q-37 0-71 4.5T352-693l-73-73q44-16 95.5-25t105.5-9q140 0 263.5 58T960-589l-63 63Z"/></svg></div><svg class="cko" id="mok" style="display:none" viewBox="0 0 168 168" aria-hidden="true"><circle class="ckc" cx="84" cy="84" r="76" pathLength="100"/><path class="ckp" d="M50 86l22 22 46-46" pathLength="100"/></svg>
     <svg class="hold" id="hold" viewBox="0 0 48 48" style="display:none" aria-hidden="true"><circle class="bg" cx="24" cy="24" r="20"/><rect x="18" y="12" width="12" height="24" rx="2.5"/><path d="M22.5 32.5h3"/></svg>
   </div></div>
   <div class="wzf"><button class="btn ghost" id="wifi" type="button"></button></div>
@@ -462,10 +475,10 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     </div>
     <!-- setup over Bluetooth, for a frame that cannot raise a hotspot: a code to the phone's page -->
     <div class="codebox" id="bbox" hidden>
-      <div class="qhd" id="bqh"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M40-240q9-107 65.5-197T256-580l-74-128q-6-9-3-19t13-15q8-5 18-2t16 12l74 128q86-36 180-36t180 36l74-128q6-9 16-12t18 2q10 5 13 15t-3 19l-74 128q94 53 150.5 143T920-240H40Zm240-110q21 0 35.5-14.5T330-400q0-21-14.5-35.5T280-450q-21 0-35.5 14.5T230-400q0 21 14.5 35.5T280-350Zm400 0q21 0 35.5-14.5T730-400q0-21-14.5-35.5T680-450q-21 0-35.5 14.5T630-400q0 21 14.5 35.5T680-350Z"/></svg><span></span></div>
+      <div class="lstep" id="bqh"><span></span></div>
       <div class="qrcard"><div class="qr" id="bqr"></div></div>
       <div class="qcap" id="bcap"></div>
-      <div class="chip" id="bchip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>app.salahos.com/ble</div>
+      <p class="qcap" id="bchip"></p>
       <!-- Wi-Fi on the frame itself, for an iPhone (no Bluetooth from a web page): right under the code (Dean, Dec 2026) -->
     </div>
     <!-- iPhone (no Web Bluetooth): the device's own secured Wi-Fi as a code the Camera joins, then the setup page (Dean, 14 Dec 2026) -->
@@ -497,6 +510,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
   <div class="wzr"><div class="wzi">
     <div class="grp" id="nl" role="list"></div>
     <p class="hint" id="nh" role="status"></p>
+    <div class="nst" id="nst" hidden><svg viewBox="0 -960 960 960" aria-hidden="true"><path id="nstp"/></svg><p id="nstt" role="status"></p></div>
   </div></div>
   <div class="wzf"><button class="btn ghost" id="nphone" type="button"></button><button class="btn ghost" id="nscan" type="button"></button></div>
 </section>
@@ -545,7 +559,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     'Opens automatically on iPhone, or tap the Wi-Fi notification on Android': 'تفتح تلقائيًا على iPhone، أو اضغط على إشعار Wi-Fi على Android',
     'Waiting for your phone': 'بانتظار هاتفك',
     'Choose Wi-Fi on this device': 'اختر الواي فاي على هذا الجهاز',
-    'iPhone': 'iPhone', 'Join with the camera': 'الانضمام بالكاميرا', 'Continue on this screen': 'المتابعة على هذه الشاشة', 'Choose Wi-Fi and enter the password here': 'اختيار شبكة Wi-Fi وإدخال كلمة المرور هنا', 'Step 1 of 2': 'الخطوة 1 من 2', 'Getting ready for your iPhone': 'جارٍ التجهيز لجهاز iPhone', 'Turning on this device’s Wi-Fi for your iPhone.': 'جارٍ تشغيل شبكة Wi-Fi لهذا الجهاز من أجل جهاز iPhone.', 'This can take up to 30 seconds.': 'قد يستغرق ذلك ما يصل إلى 30 ثانية.', 'Step 2 of 2': 'الخطوة 2 من 2', 'Scan to join this device’s Wi-Fi': 'امسح الرمز للانضمام إلى شبكة Wi-Fi لهذا الجهاز', 'Scan to open the setup page': 'امسح الرمز لفتح صفحة الإعداد', 'When your iPhone asks, tap Join.': 'عندما يطلب جهاز iPhone ذلك، يُرجى النقر على انضمام.', 'Please open the Camera app on your iPhone and point it at the code.': 'يُرجى فتح تطبيق الكاميرا في جهاز iPhone وتوجيهه نحو الرمز.', 'Show the Wi-Fi code again': 'عرض رمز Wi-Fi مرة أخرى', 'Next': 'التالي', 'Android phone': 'هاتف Android', 'Other ways to set up': 'طرق أخرى للإعداد',
+    'iPhone': 'iPhone', 'Join with the camera': 'الانضمام بالكاميرا', 'Continue on this screen': 'المتابعة على هذه الشاشة', 'Choose Wi-Fi and enter the password here': 'اختيار شبكة Wi-Fi وإدخال كلمة المرور هنا', 'Step 1 of 2': 'الخطوة 1 من 2', 'Getting ready for your iPhone': 'جارٍ التجهيز لجهاز iPhone', 'Turning on this device’s Wi-Fi for your iPhone.': 'جارٍ تشغيل شبكة Wi-Fi لهذا الجهاز من أجل جهاز iPhone.', 'This can take up to 30 seconds.': 'قد يستغرق ذلك ما يصل إلى 30 ثانية.', 'Step 2 of 2': 'الخطوة 2 من 2', 'Scan to join this device’s Wi-Fi': 'امسح الرمز للانضمام إلى شبكة Wi-Fi لهذا الجهاز', 'Scan to open the setup page': 'امسح الرمز لفتح صفحة الإعداد', 'When your iPhone asks, tap Join.': 'عندما يطلب جهاز iPhone ذلك، يُرجى النقر على انضمام.', 'Please open the Camera app on your iPhone and point it at the code.': 'يُرجى فتح تطبيق الكاميرا في جهاز iPhone وتوجيهه نحو الرمز.', 'Show the Wi-Fi code again': 'عرض رمز Wi-Fi مرة أخرى', 'Next': 'التالي', 'Android phone': 'هاتف Android', 'Scan with your phone’s camera': 'امسح الرمز بكاميرا هاتفك', 'Or open app.salahos.com/ble in Chrome.': 'أو افتح app.salahos.com/ble في Chrome.', 'Other ways to set up': 'طرق أخرى للإعداد',
     'Set up with your iPhone': 'الإعداد من جهاز iPhone',
     'Please use the Camera app on your iPhone to scan each code in turn.': 'يُرجى استخدام تطبيق الكاميرا في جهاز iPhone لمسح كل رمز بالترتيب.',
     'Join this device’s Wi-Fi': 'انضم إلى شبكة Wi-Fi لهذا الجهاز',
@@ -575,7 +589,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     'Choose your network. Prayer times come from the internet, so this is the one thing to set up.':
       'اختر شبكتك. تأتي مواقيت الصلاة من الإنترنت، لذا هذه هي الخطوة الوحيدة.',
     'Scan again': 'بحث من جديد',
-    'No networks found.': 'لم يُعثر على شبكات.',
+    'No networks found.': 'لم يُعثر على شبكات.', 'Please check that your router is on, then tap Scan again.': 'يُرجى التأكد من تشغيل جهاز التوجيه، ثم النقر على «بحث من جديد».',
     'Enter the password for this network.': 'أدخل كلمة المرور لهذه الشبكة.',
     'Show password': 'إظهار كلمة المرور',
     'Connect': 'اتصال',
@@ -673,6 +687,16 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
   /* Wi-Fi never breaks at its hyphen (U+2011) */
   function t(s) { var r = lang === 'ar' && AR[s] ? AR[s] : s; return typeof r === 'string' ? r.replace(/Wi-Fi/g, 'Wi\u2011Fi') : r; }
   function id(x) { return document.getElementById(x); }
+  function cpin() {
+    ['bbox', 'lbox', 'cbox'].forEach(function (k) {
+      var b = id(k); if (!b || b.hidden) return;
+      var q = b.querySelector('.qrcard:not([hidden])') || id('code'); if (!q) return;
+      b.style.top = '0px';
+      var r = q.getBoundingClientRect(), o = b.getBoundingClientRect();
+      b.style.top = Math.round(400 * (window.innerHeight / 800) - (r.top - o.top) - r.height / 2) + 'px';
+    });
+  }
+  setInterval(cpin, 500);
   function screen(which) {
     ['pick', 'wait', 'hot', 'net', 'pw'].forEach(function (s) { id(s).classList.toggle('on', s === which); });
     if (which !== 'wait') { id('wbar').classList.remove('on'); clearTimeout(LONGT); id('wlong').hidden = true; }
@@ -935,6 +959,15 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
       box.appendChild(b);
     });
     var h = id('nh');
+    /* No list yet, or none found: a state on the same spot as every setup symbol (Dean, 14 Dec 2026) */
+    var empty = !NET.list.length && !NET.note, st = id('nst');
+    st.hidden = !empty; h.hidden = empty;
+    if (empty) {
+      var look = NET.busy;
+      id('nstp').setAttribute('d', look ? NST_FIND : NST_OFF);
+      st.classList.toggle('look', look);
+      id('nstt').textContent = look ? t('Looking for networks…') : t('No networks found.') + ' ' + t('Please check that your router is on, then tap Scan again.');
+    }
     h.className = 'hint' + (NET.bad ? ' bad' : '');
     h.textContent = NET.note ? t(NET.note) : NET.busy && !NET.list.length ? t('Looking for networks…')
                   : !NET.busy && !NET.list.length ? t('No networks found.') : '';
@@ -947,6 +980,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     try { F.wifi('scan', '', '', ''); } catch (e) { }
     wfWait(function (out) { NET.list = parseScan(out); NET.busy = false; netDraw(); });
   }
+  var NST_OFF = 'M805-69 411-463q-54 13-99.5 42T232-357l-63-63q37-37 76.5-65t94.5-50L229-646q-47 23-89 54.5T63-526L0-589q36-37 77-69t84-55l-92-92 43-43 736 736-43 43Zm-388-85q-27-27-27-63t27-63q27-27 63-27t63 27q27 27 27 63t-27 63q-27 27-63 27t-63-27Zm311-203q-33-32-60-51.5T599-447L486-560q95 2 167.5 39T791-420l-63 63Zm169-169q-88-84-192.5-134T480-710q-37 0-71 4.5T352-693l-73-73q44-16 95.5-25t105.5-9q140 0 263.5 58T960-589l-63 63Z', NST_FIND = 'M480-120 0-600q95-93 219-146.5T480-800q137 0 261.5 53.5T960-600l-43 43q-91-81-200-132t-237-51q-115 0-215 42T88-594l433 433-41 41Zm392-48L763-277q-18 13-39 20t-44 7q-62 0-106-44t-44-106q0-62 44-106t106-44q62 0 106 44t44 106q0 23-6.5 44T803-321l111 111-42 42ZM743.5-336.5Q770-363 770-400t-26.5-63.5Q717-490 680-490t-63.5 26.5Q590-437 590-400t26.5 63.5Q643-310 680-310t63.5-26.5ZM480-161Z';
   function netShow() { try { id('pin').blur(); } catch (e) { } netDraw(); screen('net'); }
   function netOpen() {
     id('nlb').textContent = id('plb').textContent = t('Step 1 of 3');
@@ -1050,6 +1084,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     id('wbar').classList.toggle('on', kind === 'busy' || kind === 'wifi');
   }
   function stage(head, sub, done, strong) {
+    id('woff').style.display = 'none';
     wstat(done ? 'ok' : 'busy');
     id('wlb').hidden = true; id('wait').classList.remove('st');
     id('wh').textContent = t(head);
@@ -1074,7 +1109,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     if (icon === 'tick') icon = 'mok';   /* Material Symbols here (Dean, Dec 2026) */
     if (icon === 'emblem' || icon === 'hold') icon = 'mph';
     if (icon === 'mok' && head === 'Connected to Wi-Fi' && !CHIMED.done) { CHIMED.done = 1; setTimeout(function () { chime(3); }, 1400); }   /* as the check lands: after the circle (800 ms) and the check (900 to 1400 ms) */
-    ['spin', 'tick', 'wave', 'hold', 'errc', 'mok', 'mph'].forEach(function (k) { id(k).style.display = k === icon ? '' : 'none'; });
+    ['spin', 'tick', 'wave', 'hold', 'errc', 'mok', 'mph', 'woff'].forEach(function (k) { id(k).style.display = k === icon ? '' : 'none'; });
     id('why').hidden = true; id('wifi').hidden = true;
     id('wait').classList.remove('ctr', 'emb');   /* the setup template now, not centred (Dean, 14 Dec 2026) */
     wstat({ mok: 'ok', spin: 'busy', wave: 'wifi', mph: 'phone', errc: 'err' }[icon] || 'busy');
@@ -1147,7 +1182,8 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     /* a phone has found the frame: the QR card pulses once to say so */
     if (b.phone && !CHIMED.seen) { CHIMED.seen = 1; var qc = id('bbox').querySelector('.qrcard'); qc.classList.remove('ping'); void qc.offsetWidth; qc.classList.add('ping'); }
     if (!b.phone) CHIMED.seen = 0;
-    id('bcap').textContent = t('Scan with your phone’s camera, or go to');
+    id('bcap').textContent = t('Scan with your phone’s camera');
+    id('bchip').textContent = t('Or open app.salahos.com/ble in Chrome.');
     id('hh').textContent = t('Assalamu Alaikum');
     id('hp').textContent = t('Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.');
     id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false; id('lbox').hidden = true;
@@ -1202,7 +1238,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     if (d.phase === 'ready' && d.unlocked && !busy) { stage('Code verified', t('Now choose your home Wi-Fi on your phone.'), true); return; }
     if (d.state === 'joining') { stage('Connecting to', d.joining || '', false, true); return; }
     if (d.state === 'connected') { stage('Connected', t('Salah OS is starting.'), true); return; }
-    if (d.state === 'failed') { stage('Phone connected', t('That did not work. Try again on your phone.'), false); return; }
+    if (d.state === 'failed') { bstage('Phone connected', t('That did not work. Try again on your phone.'), 'errc'); return; }
 
     if (d.phase === 'ready' && d.ssid && d.lohs) {
       var wq = 'WIFI:T:WPA;S:' + qesc(d.ssid) + ';P:' + qesc(d.pass || '') + ';;';
@@ -1215,7 +1251,9 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
       id('hp').textContent = t('Please open the Camera app on your iPhone and point it at the code.');
       id('lstep').textContent = t(LST === 1 ? 'Step 1 of 2' : 'Step 2 of 2');
       id('lcap').textContent = t(LST === 1 ? 'Scan to join this device’s Wi-Fi' : 'Scan to open the setup page');
-      id('lnote').textContent = LST === 1 ? t('When your iPhone asks, tap Join.') : d.asked ? t('Please continue on your iPhone.') : t('If your iPhone says the network has no internet connection, please stay connected. This is expected.');
+      /* the note joins the line under the title, so nothing sits low beside Next (Dean, 14 Dec 2026) */
+      id('hp').textContent = t('Please open the Camera app on your iPhone and point it at the code.') + ' ' + (LST === 1 ? t('When your iPhone asks, tap Join.') : d.asked ? t('Please continue on your iPhone.') : t('If your iPhone says the network has no internet connection, please stay connected. This is expected.'));
+      id('lnote').hidden = true;
       var ln = id('lnext'); ln.textContent = t(LST === 1 ? 'Next' : 'Show the Wi-Fi code again');
       ln.onclick = function () { if (LST === 1) LST = 2; else { LST = 1; LHOLD = true; } tick(); };
       id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = true; id('lbox').hidden = false; id('biph').hidden = id('bwifi').hidden = id('bor').hidden = true;
@@ -1268,16 +1306,24 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
       id('wifi').hidden = true;
       if (!IPH) { id('wh').textContent = t('Just a moment'); id('wp').textContent = t('Getting everything ready.'); }
     }
-    id('spin').style.display = '';
-    id('tick').style.display = 'none';
+    /* not online and nothing to wait for: the Wi-Fi off symbol on the shared spot; otherwise the loading indicator */
+    var down = d.phase === 'error' || d.phase === 'retry';
+    ['tick', 'wave', 'hold', 'errc', 'mok', 'mph'].forEach(function (k) { id(k).style.display = 'none'; });
+    id('spin').style.display = down ? 'none' : '';
+    id('woff').style.display = down ? '' : 'none';
   }
-  /* design review only (no frame bridge): ?demo=busy|ok|joining|phone shows that status screen */
+  /* design review only (no frame bridge): ?demo=busy|ok|joining|phone|err|pair|pw|down shows that status screen */
   (function () { var dm = (/[?&]demo=(\w+)/.exec(location.search) || [])[1]; if (!dm || window.SalahFrame) return;
+    if (/[?&]hl=ar/.test(location.search)) { try { mark('ar'); lang = 'ar'; } catch (e) { } }
     setTimeout(function () {
       if (dm === 'busy') stage('Just a moment', t('Getting everything ready.'), false);
       if (dm === 'ok') bstage('Connected to Wi-Fi', t('Finish choosing your masjid and how it looks and sounds on your phone.'), 'tick');
       if (dm === 'joining') bstage(t('Connecting to') + ' Sharawi…', t('This takes a few seconds.'), 'wave');
       if (dm === 'phone') bstage('Choose a Wi-Fi network on your phone', t('The networks this device can see are on your phone.'), 'emblem');
+      if (dm === 'err') bstage(t('Couldn’t connect to') + ' Sharawi', t('Check your phone to re-enter the Wi-Fi password.'), 'errc');
+      if (dm === 'pair') bstage('Paired with your phone', t('Next, choose your Wi-Fi on your phone.'), 'tick');
+      if (dm === 'pw') bstage('Waiting for Wi-Fi password…', 'Sharawi', 'emblem', true);
+      if (dm === 'down') { lang = lang; id('wh').textContent = t('Let’s get you connected'); id('wp').textContent = t('Prayer times come from the internet, so this is the one thing to set up. Everything starts by itself afterwards.'); id('why').hidden = false; id('why').textContent = t('Phone setup is not available here.'); ['spin','tick','wave','hold','errc','mok','mph'].forEach(function (k) { id(k).style.display = 'none'; }); id('woff').style.display = ''; screen('wait'); }
     }, 300); })();
 })();
 </script></body></html>

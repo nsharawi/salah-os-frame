@@ -261,7 +261,6 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
   .wzf{justify-content:center;padding-block:16px 28px;padding-inline:24px}
   .qr{width:230px;height:230px}
 }
-}
 
 
 /* Setup v3 (Dean, Dec 2026; previews in project files first-setup/v3.5 to v3.17), the same template as the
@@ -314,7 +313,9 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
    a problem) above the title, and while work is going on an M3 linear progress bar across the top of the screen. */
 /* Every waiting screen is the approved Connecting… screen (build-v3/04): the spinner in the end column, level with the line under the title; done = the same size check in the primary colour (Dean, 14 Dec 2026) */
 #wait .wst{display:none !important}
-#wait .wzi{justify-content:flex-start !important}
+/* One spot for every waiting symbol (Dean, 14 Dec 2026): the centre of the end column (489 to 1191, x 840) at the middle of the screen (y 400) */
+#wait .wzi{position:absolute;inset-inline-start:65.625%;top:50%;width:88px;height:88px;margin-inline-start:-44px;margin-top:-44px !important;display:block !important}
+#wait .wzi > *{width:88px !important;height:88px !important}
 #wait .spin,#wait .tick{width:88px;height:88px}
 #wait .tick circle{fill:none;stroke:var(--p);stroke-width:3}
 #wait .tick path{stroke:var(--p)}
@@ -365,7 +366,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     <svg class="tick" id="tick" viewBox="0 0 48 48" style="display:none" aria-hidden="true"><circle cx="24" cy="24" r="20"/><path d="M15.5 24.5l6 6L32.5 19"/></svg>
     <svg class="wave" id="wave" viewBox="0 0 48 48" style="display:none" role="progressbar" aria-label="Connecting"><path class="w3" d="M8 20a22 22 0 0 1 32 0"/><path class="w2" d="M13.5 25.5a14 14 0 0 1 21 0"/><path class="w1" d="M19 31a6.5 6.5 0 0 1 10 0"/><circle cx="24" cy="36" r="2.4"/></svg>
     <div class="msym err" id="errc" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M503.5-289.48q9.5-9.48 9.5-23.5t-9.48-23.52q-9.48-9.5-23.5-9.5t-23.52 9.48q-9.5 9.48-9.5 23.5t9.48 23.52q9.48 9.5 23.5 9.5t23.52-9.48ZM453-433h60v-253h-60v253Zm27.27 353q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z"/></svg></div>
-    <div class="msym ok" id="mok" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M378-246 154-470l43-43 181 181 384-384 43 43-427 427Z"/></svg></div>
+    <div class="msym ok" id="mok" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m424-296 282-282-56-56-226 226-114-114-56 56 170 170Zm56 216q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></svg></div>
     <svg class="hold" id="hold" viewBox="0 0 48 48" style="display:none" aria-hidden="true"><circle class="bg" cx="24" cy="24" r="20"/><rect x="18" y="12" width="12" height="24" rx="2.5"/><path d="M22.5 32.5h3"/></svg>
   </div></div>
   <div class="wzf"><button class="btn ghost" id="wifi" type="button"></button></div>
@@ -565,7 +566,8 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
      the rest of this file has been read. */
   var NET = { list: [], open: null, busy: false, note: '', bad: false };
   var LOCK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>';
-  function t(s) { return lang === 'ar' && AR[s] ? AR[s] : s; }
+  /* Wi-Fi never breaks at its hyphen (U+2011) */
+  function t(s) { var r = lang === 'ar' && AR[s] ? AR[s] : s; return typeof r === 'string' ? r.replace(/Wi-Fi/g, 'Wi\u2011Fi') : r; }
   function id(x) { return document.getElementById(x); }
   function screen(which) {
     ['pick', 'wait', 'hot', 'net', 'pw'].forEach(function (s) { id(s).classList.toggle('on', s === which); });
@@ -574,7 +576,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
   }
   function level(which) {
     var sec = id(which), p = sec && sec.querySelector('.wzl .p'), i = sec && sec.querySelector('.wzi');
-    if (!p || !i || which === 'hot') return;
+    if (!p || !i || which === 'hot' || which === 'wait') return;
     if (window.matchMedia('(max-width:900px),(max-height:560px)').matches) { i.style.setProperty('--al', '0px'); return; }
     i.style.setProperty('--al', '0px');
     var d = p.getBoundingClientRect().top - i.getBoundingClientRect().top;

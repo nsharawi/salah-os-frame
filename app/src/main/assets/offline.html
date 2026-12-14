@@ -940,7 +940,8 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
       return true;
     }
     /* one QR code: it opens the phone's setup and carries this frame's key fingerprint, so there is no second scan */
-    var url = 'https://app.salahos.com/ble' + (lang === 'ar' ? '?hl=ar' : '') + (b.fp ? '#k=' + b.fp : '');
+    var wb = ''; try { wb = F && F.webBuild ? String(F.webBuild() || '') : ''; } catch (e) { }   /* a test copy opens its own test build's page */
+    var url = 'https://app.salahos.com/' + (wb ? 't/' + wb + '/' : '') + 'ble' + (lang === 'ar' ? '?hl=ar' : '') + (b.fp ? '#k=' + b.fp : '');
     if (id('bqr').getAttribute('data-u') !== url && window.SalahQR) { id('bqr').innerHTML = SalahQR.svg(url); id('bqr').setAttribute('data-u', url); }
     if (!CHIMED.hello) { CHIMED.hello = 1; chime(1); }
     /* a phone has found the frame: the QR card pulses once to say so */

@@ -878,6 +878,10 @@ public class HostControl {
     @JavascriptInterface
     public String versionName() { return localName(); }
 
+    /** The web test build this test copy opens ("" on a real frame, which opens the live site). */
+    @JavascriptInterface
+    public String webBuild() { return BuildConfig.WEB; }
+
     /** A small JPEG of what the display shows right now, base64, for the Frames list in the admin console.
      *  It draws the app's own view, so it needs no screen-capture permission and never sees other apps.
      *  Empty when it cannot be made. Called from the page's check-in, about once an hour. */

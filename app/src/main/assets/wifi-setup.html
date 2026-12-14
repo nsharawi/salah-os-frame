@@ -92,6 +92,9 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 (function () {
   'use strict';
   var AR = {
+    'Connecting your device…': 'جارٍ توصيل جهازك…',
+    'Your phone will now return to its own Wi-Fi or mobile data. Please keep this page open, then tap Continue.': 'سيعود هاتفك الآن إلى شبكة Wi-Fi الخاصة به أو إلى بيانات الجوال. يُرجى إبقاء هذه الصفحة مفتوحة، ثم الضغط على «متابعة».',
+    'If the device shows its Wi-Fi code again, the password was not accepted. Please scan the code and try again.': 'إذا عرض الجهاز رمز Wi-Fi مرة أخرى، فإن كلمة المرور لم تُقبل. يُرجى مسح الرمز والمحاولة مرة أخرى.',
     'Choose your Wi-Fi': 'اختر شبكة الواي فاي',
     'Pick the network this device should use. It only has to be done once.': 'اختر الشبكة التي سيستخدمها الجهاز. تُجرى هذه الخطوة مرة واحدة فقط.',
     'Looking for networks…': 'جارٍ البحث عن الشبكات…',
@@ -359,6 +362,11 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
     } else if (phase === 'joining') {
       h = '<h1>' + esc(t('Joining…')) + '</h1><p class="sub">' + esc(pick ? pick.ssid : '') + '</p>'
         + '<p class="note"><span class="spin"></span>' + esc(t('Joining…')) + '</p>';
+    } else if (phase === 'left') {
+      h = '<h1>' + esc(t('Connecting your device…')) + '</h1><p class="sub"><bdi>' + esc(pick ? pick.ssid : '') + '</bdi></p>'
+        + '<p class="note">' + esc(t('Your phone will now return to its own Wi-Fi or mobile data. Please keep this page open, then tap Continue.')) + '</p>'
+        + '<div class="row"><a class="btn" href="' + esc(go) + '">' + esc(t('Continue')) + '</a></div>'
+        + '<p class="note">' + esc(t('If the device shows its Wi-Fi code again, the password was not accepted. Please scan the code and try again.')) + '</p>';
     } else if (phase === 'done') {
       /* This page is living inside the phone's captive-portal window, and that window stays bound
          to the frame's hotspot for as long as it is open. A link to the open internet from here
@@ -426,6 +434,9 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
     post('/join', 'ssid=' + encodeURIComponent(ssid) + '&sec=' + encodeURIComponent(pick.sec) + '&pass=' + encodeURIComponent(pass),
       function (d) {
         if (!d || !d.ok) { phase = 'failed'; note = d && d.why ? d.why : ''; draw(); return; }
+        /* iPhone path (Local-only hotspot): the device's network goes down while it joins, and this phone returns to its own
+           Wi-Fi or mobile data, so it carries on at salahos.com from here (Dean, 14 Dec 2026). */
+        if (d.leave && d.pair) { go = 'https://salahos.com/s#' + d.pair; phase = 'left'; draw(); return; }
         watch(0);
       });
   }

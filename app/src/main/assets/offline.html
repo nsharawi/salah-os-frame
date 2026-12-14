@@ -101,6 +101,11 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 .qr svg{width:100%;height:100%;display:block}
 .qr svg rect{fill:none}
 .qr svg path{fill:var(--on)}
+.lq{display:flex;gap:48px;justify-content:center;align-items:flex-start}
+.lq .qr{width:260px;height:260px}
+.lqi{display:flex;flex-direction:column;align-items:center;gap:16px;width:320px}
+.lqi .qcap{color:var(--on)}
+.lqi .num{margin:0}
 .qcap{font-size:24px;line-height:32px;color:var(--dim);text-align:center}
 /* Plain, on one line, in two groups of three. The frame's job here is only to be read from
    across the room; the boxes belong on the phone, where the figures are actually put somewhere.
@@ -359,6 +364,14 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
       <!-- Wi-Fi on the frame itself, for an iPhone (no Bluetooth from a web page): right under the code (Dean, Dec 2026) -->
       <div class="orl" id="bor" hidden></div><button class="btn ghost" id="bwifi" type="button" hidden></button>
     </div>
+    <!-- iPhone (no Web Bluetooth): the device's own secured Wi-Fi as a code the Camera joins, then the setup page (Dean, 14 Dec 2026) -->
+    <div class="codebox" id="lbox" hidden>
+      <div class="lq">
+        <div class="lqi"><span class="num">1</span><div class="qrcard"><div class="qr" id="lqr1"></div></div><div class="qcap" id="lc1"></div></div>
+        <div class="lqi"><span class="num">2</span><div class="qrcard"><div class="qr" id="lqr2"></div></div><div class="qcap" id="lc2"></div></div>
+      </div>
+      <p class="qcap" id="lnote"></p>
+    </div>
     <div class="codebox" id="cbox" hidden>
       <div class="qrcard" id="cqrc" hidden><div class="qr" id="cqr"></div></div>
       <div class="code" id="code"></div>
@@ -425,10 +438,16 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     'Open Wi-Fi settings on your phone': 'افتح إعدادات الواي فاي في هاتفك',
     'Join this network': 'اتصل بهذه الشبكة',
     'Continue the setup on your phone': 'أكمل الإعداد من هاتفك',
-    'Open the setup page': 'افتح صفحة الإعداد',
     'Opens automatically on iPhone, or tap the Wi-Fi notification on Android': 'تفتح تلقائيًا على iPhone، أو اضغط على إشعار Wi-Fi على Android',
     'Waiting for your phone': 'بانتظار هاتفك',
     'Choose Wi-Fi on this device': 'اختر الواي فاي على هذا الجهاز',
+    'Set up with an iPhone': 'الإعداد من iPhone',
+    'Set up with your iPhone': 'الإعداد من جهاز iPhone',
+    'Please use the Camera app on your iPhone to scan each code in turn.': 'يُرجى استخدام تطبيق الكاميرا في جهاز iPhone لمسح كل رمز بالترتيب.',
+    'Join this device’s Wi-Fi': 'انضم إلى شبكة Wi-Fi لهذا الجهاز',
+    'Open the setup page': 'افتح صفحة الإعداد',
+    'Please continue on your iPhone.': 'يُرجى المتابعة على جهاز iPhone.',
+    'If your iPhone says the network has no internet connection, please stay connected. This is expected.': 'إذا ذكر جهاز iPhone أن الشبكة غير متصلة بالإنترنت، فيُرجى البقاء متصلًا بها. هذا أمر متوقع.',
     'Authenticate the connection with your phone': 'وثّق الاتصال من هاتفك',
     'Verification code': 'رمز التحقق',
     'Looking for networks…': 'جارٍ البحث عن الشبكات…',
@@ -634,6 +653,15 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     screen('pick');
     try { if (F && F.netWarm) F.netWarm(); } catch (e) { }
   }
+  /* iPhone: Bluetooth steps aside and the device raises its own secured Wi-Fi (Android's Local-only hotspot). */
+  function iphoneSetup() {
+    clearInterval(TICK); TICK = 0; FROMHOT = false; IPH = true;
+    try { if (F.bleEnd) F.bleEnd(); } catch (e) { }
+    stage('Just a moment', t('Getting everything ready.'), false);
+    try { F.hotBegin(); } catch (e) { }
+    TICK = setInterval(tick, 1000);
+  }
+  var IPH = false;
   /* Setup starts from the frame's own hotspot: the phone does the typing. */
   function phoneSetup() {
     /* No hotspot on a frame that has Bluetooth and runs its own Wi-Fi (Dean, 14 Dec 2026): the hotspot was open (no password)
@@ -968,13 +996,16 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     id('bcap').textContent = t('Scan with your phone’s camera, or go to');
     id('hh').textContent = t('Assalamu Alaikum');
     id('hp').textContent = t('Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.');
-    id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false;
+    id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false; id('lbox').hidden = true;
     id('hwifi').hidden = true; id('hover').hidden = true; id('hb').hidden = true;
     var bw = id('bwifi'); bw.textContent = t('Choose Wi-Fi on this device'); bw.onclick = ownList; bw.hidden = !OWNED; id('bor').textContent = t('or'); id('bor').hidden = !OWNED;
+    /* an iPhone can't use Bluetooth from a web page: it joins the device's own secured Wi-Fi instead (Dean, 14 Dec 2026) */
+    if (F && F.hotBegin) { var ho = id('hover'); ho.textContent = t('Set up with an iPhone'); ho.onclick = iphoneSetup; ho.hidden = false; }
     screen('hot');
     return true;
   }
 
+  function qesc(v) { return String(v).replace(/([\\;,:"])/g, '\\$1'); }
   function tick() {
     var d;
     try { d = JSON.parse(F.netInfo()); } catch (e) { return; }
@@ -1018,7 +1049,23 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     if (d.state === 'connected') { stage('Connected', t('Salah OS is starting.'), true); return; }
     if (d.state === 'failed') { stage('Phone connected', t('That did not work. Try again on your phone.'), false); return; }
 
-    if (d.phase === 'ready' && d.ssid) {
+    if (d.phase === 'ready' && d.ssid && d.lohs) {
+      var wq = 'WIFI:T:WPA;S:' + qesc(d.ssid) + ';P:' + qesc(d.pass || '') + ';;';
+      if (id('lqr1').getAttribute('data-u') !== wq && window.SalahQR) { id('lqr1').innerHTML = SalahQR.svg(wq); id('lqr1').setAttribute('data-u', wq); }
+      if (id('lqr2').getAttribute('data-u') !== d.url && window.SalahQR) { id('lqr2').innerHTML = SalahQR.svg(d.url); id('lqr2').setAttribute('data-u', d.url); }
+      id('hh').textContent = t('Set up with your iPhone');
+      id('hp').textContent = t('Please use the Camera app on your iPhone to scan each code in turn.');
+      id('lc1').textContent = t('Join this device’s Wi-Fi');
+      id('lc2').textContent = t('Open the setup page');
+      id('lnote').textContent = d.asked ? t('Please continue on your iPhone.') : t('If your iPhone says the network has no internet connection, please stay connected. This is expected.');
+      id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = true; id('lbox').hidden = false;
+      id('hwifi').hidden = true; id('hover').hidden = true; id('hb').hidden = false;
+      id('hb').onclick = function () { try { F.netEnd(); } catch (e) { } IPH = false; id('lbox').hidden = true; setTimeout(function () { if (!bleFirst()) phoneSetup(); }, 1500); };
+      screen('hot');
+      return;
+    }
+    if (d.phase === 'error' && IPH) { IPH = false; id('lbox').hidden = true; if (!bleFirst()) ownList(); return; }
+    if (d.phase === 'ready' && d.ssid) { id('lbox').hidden = true;
       /* Three steps, and the frame's own network in large letters. The phone joins it from its
          Wi-Fi list (no password: the code on the frame guards the setup), and a network picked
          there opens its sign-in page by itself on Android and iPhone alike - unlike one joined
@@ -1033,7 +1080,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
       id('ssid').textContent = d.ssid;
       id('livet').textContent = t(LIVE[d.state] || 'Waiting for your phone');
       id('hsteps').hidden = false; id('cbox').hidden = true; id('bbox').hidden = true;
-      id('hwifi').hidden = !OWNED; id('hover').hidden = true; id('hb').hidden = false;
+      id('hwifi').hidden = !OWNED; id('hover').hidden = true; id('hb').hidden = false; id('hb').onclick = toStart;
       screen('hot');
       return;
     }

@@ -53,8 +53,8 @@ public class HostControl {
      */
     volatile boolean local;
 
-    /** Play on a Google Home / Nest speaker (see CastOut). */
-    final CastOut cast;
+    /** Play on a Wi-Fi speaker: Google Cast, Sonos / DLNA or AirPlay (see Speakers). */
+    final Speakers cast;
     /** Play on a Bluetooth speaker (see BtOut; classic Bluetooth frames only). */
     final BtOut bt;
     /** Pause a Google TV / Android TV while the adhan or adhkar plays (see TvOut). */
@@ -113,11 +113,10 @@ public class HostControl {
         priv = new File(a.getFilesDir(), "adbkey");
         pub = new File(a.getFilesDir(), "adbkey.pub");
         quran = new QuranStore(a);
-        cast = new CastOut(a, prefs);
+        cast = new Speakers(a, prefs);
         remote = new RemoteServer(a, this, prefs);
         bt = new BtOut(a, prefs);
         tv = new TvOut(a, prefs);
-        if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
         } catch (Throwable ignored) { }
@@ -125,6 +124,7 @@ public class HostControl {
 
     /** Re-apply the saved brightness and volume (called at start). */
     void applySaved() {
+        keyboard();
         int b = prefs.getInt("brightness", -1);
         if (b >= 0) applyBrightness(b);
         int v = prefs.getInt("volume", -1);
@@ -363,13 +363,13 @@ public class HostControl {
         return "{\"wifi\":" + wifiOn + ",\"on\":" + joined + ",\"net\":" + net + "}";
     }
 
-    /* ---- Play on (Cast speakers; js/cast.js). The page asks; CastOut does the talking. ---- */
+    /* ---- Play on (Wi-Fi speakers; js/cast.js). The page asks; Speakers sends it to CastOut, UpnpOut or RaopOut. ---- */
 
     /** Starts looking for speakers on the Wi-Fi (keeps looking while the app runs). */
     @JavascriptInterface
     public void castScan() { if (trusted) cast.scan(); }
 
-    /** The speakers found: JSON [{id, name, model, group}]. */
+    /** The speakers found: JSON [{id, name, model, kind: cast|sonos|dlna|airplay, group}]. */
     @JavascriptInterface
     public String castList() { return trusted ? cast.list() : "[]"; }
 
@@ -450,7 +450,7 @@ public class HostControl {
     @JavascriptInterface
     public void tvScan() { if (trusted) tv.scan(); }
 
-    /** {scanning, found: [{id, name}], tv: {id, name} | null, pair: idle|busy|code|ok|bad|fail, who} */
+    /** {scanning, found: [{id, name, brand}], tvs: [{id, name, brand, on}], tv: the first | null, pair: idle|busy|code|allow|ok|bad|fail, who} */
     @JavascriptInterface
     public String tvList() { return trusted ? tv.list() : "{}"; }
 
@@ -466,11 +466,19 @@ public class HostControl {
     @JavascriptInterface
     public void tvCancel() { if (trusted) tv.cancelPair(); }
 
-    /** Forgets the paired TV. */
+    /** Forgets every paired TV. */
     @JavascriptInterface
     public void tvForget() { if (trusted) tv.forget(); }
 
-    /** One press on the paired TV: "pause" or "play". */
+    /** Forgets one paired TV. */
+    @JavascriptInterface
+    public void tvForget(String id) { if (trusted && id != null) tv.forget(id); }
+
+    /** Switches one paired TV on (it pauses with the others) or off. */
+    @JavascriptInterface
+    public void tvOn(String id, boolean on) { if (trusted && id != null) tv.turn(id, on); }
+
+    /** One press on every paired TV that is on: "pause" or "play". */
     @JavascriptInterface
     public void tvKey(final String k) {
         if (!trusted) return;
@@ -619,7 +627,7 @@ public class HostControl {
                         else if ("scan".equals(op)) wifiOut = FrameWifi.scan(act);
                         else if ("connect".equals(op)) wifiOut = FrameWifi.connect(act, ssid, sec, pass);
                         /* Settings › System › Reset options › Reset Wi-Fi: every saved network, forgotten */
-                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); wifiOut = "forgot all"; }
+                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); prefs.edit().putBoolean("net_done", false).apply(); wifiOut = "forgot all"; }   /* no network now: setup (Bluetooth with the phone too) opens again */
                         else wifiOut = FrameWifi.forget(act, ssid);
                         if ("connect".equals(op) && wifiOut.toLowerCase().contains("connected to")) markNetDone();
                     } catch (Throwable t) {
@@ -946,6 +954,10 @@ public class HostControl {
     @JavascriptInterface
     public String versionName() { return localName(); }
 
+    /** The web test build this test copy opens ("" on a real frame, which opens the live site). */
+    @JavascriptInterface
+    public String webBuild() { return BuildConfig.WEB; }
+
     /** A small JPEG of what the display shows right now, base64, for the Frames list in the admin console.
      *  It draws the app's own view, so it needs no screen-capture permission and never sees other apps.
      *  Empty when it cannot be made. Called from the page's check-in, about once an hour. */
@@ -1055,6 +1067,57 @@ public class HostControl {
 
     @JavascriptInterface
     public String getLang() { return lang(); }
+
+    /** The Salah OS keyboard: the page names the layout ("hex", "digits", "password", "en", "ar" or "" for the field's
+        own type) and the action key's word when a field takes focus; dark is 1, 0, or -1 to follow the system. */
+    @JavascriptInterface
+    public void kbMode(String mode, String label, int dark) {
+        if (!local && !trusted) return;
+        SalahKeyboard.want(mode, label, dark);
+    }
+
+    /** True once the Salah OS keyboard is the device's keyboard, so the page can drop its own key pads. */
+    @JavascriptInterface
+    public boolean kbOn() {
+        try {
+            String cur = android.provider.Settings.Secure.getString(act.getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+            return kbId().equals(cur);
+        } catch (Throwable t) { return false; }
+    }
+
+    private String kbId() { return new ComponentName(act, SalahKeyboard.class).flattenToShortString(); }
+
+    /** Makes the Salah OS keyboard the device's keyboard (at every start; nothing happens when it already is):
+        directly where the app may write secure settings (a privileged install), else as the device owner, which
+        may set the default keyboard; the local control channel's "ime" command is the last way. */
+    void keyboard() {
+        new Thread(new Runnable() { @Override public void run() {
+            String id = kbId();
+            android.content.ContentResolver cr = act.getContentResolver();
+            try {
+                if (id.equals(android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD))) return;
+            } catch (Throwable ignored) { }
+            try {
+                String en = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_INPUT_METHODS);
+                if (en == null || !(":" + en + ":").contains(":" + id + ":"))
+                    android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_INPUT_METHODS, en == null || en.isEmpty() ? id : en + ":" + id);
+                android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, id);
+                Log.i(TAG, "keyboard: set directly");
+                return;
+            } catch (Throwable t) { Log.i(TAG, "keyboard: no secure settings (" + t.getClass().getSimpleName() + ")"); }
+            try {
+                DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                if (dpm != null && dpm.isDeviceOwnerApp(act.getPackageName())) {
+                    dpm.setSecureSetting(new ComponentName(act, Admin.class), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, id);
+                    Log.i(TAG, "keyboard: set by the device owner");
+                }
+            } catch (Throwable t) { Log.i(TAG, "keyboard: device owner refused (" + t.getMessage() + ")"); }
+            try {
+                if (id.equals(android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD))) return;
+                Log.i(TAG, "keyboard: " + outShell("ime enable " + id + " && ime set " + id));
+            } catch (Throwable ignored) { }
+        } }).start();
+    }
 
     /**
      * Whether this frame has put itself on a network - the phone handed it one, or the wizard's
@@ -1203,7 +1266,10 @@ public class HostControl {
     /** Starts advertising "Salah OS Setup" for a phone to hand over the Wi-Fi. For a frame that cannot raise a hotspot (the MWE). */
     @JavascriptInterface
     public void bleBegin() {
-        if (!local || netDone()) return;
+        /* Only a frame that is online already has nothing to set up. The net_done mark alone is not enough: it stays after
+           Reset Wi-Fi or a lost network, and then the page fell to the hotspot, which Android refuses on the MWE (14 Dec 2026). */
+        if (!local || (netDone() && act.hasNetwork())) { Log.i("BleSetup", "not started: online"); return; }
+        Log.i("BleSetup", "starting Bluetooth setup");
         BleSetup.start(act, this, ssid -> act.onBleJoined(ssid));
     }
 

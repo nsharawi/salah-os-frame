@@ -1,5 +1,12 @@
 {
  "en": [
+  "Setup has a new look: choose your language, join Wi-Fi, choose your masjid and your adhan, in three short steps.",
+  "After setup, the device shows where Settings, volume and power are, until the first touch.",
+  "Salah OS now has its own on-screen keyboard in English and Arabic, which shows only the keys a field needs.",
+  "Pause the TV now works with more than one TV. Each paired TV can be switched off or removed on its own page.",
+  "Play on now reaches Sonos and other DLNA speakers, and AirPlay speakers such as HomePod and a Mac.",
+  "Changing the speaker while something plays moves it at once, at the same point, without delaying the prayer.",
+  "Google and Nest speakers, and speaker groups, no longer chime before each sound from the frame.",
   "Settings › System › Storage shows how much room is used and what uses it, and the Settings button gets a dot when the Wi-Fi drops or storage is nearly full.",
   "On Onn frames, a Back light button in the middle of the top bar turns the light on the back of the frame on and off, and the frame remembers it.",
   "Settings › System has Reset options: Reset Wi-Fi, Run setup again, and Erase all data with a clear warning first.",
@@ -25,6 +32,13 @@
   "The frame turns its Wi-Fi back on after setup, so it never gets stuck on Let’s get you connected."
  ],
  "ar": [
+  "للإعداد مظهر جديد: اختر لغتك، واتصل بشبكة Wi-Fi، واختر مسجدك وأذانك، في ثلاث خطوات قصيرة.",
+  "بعد الإعداد، يوضّح الجهاز مكان الإعدادات والصوت والطاقة حتى أول لمسة.",
+  "أصبح لـ Salah OS لوحة مفاتيح خاصة على الشاشة بالعربية والإنجليزية، تعرض فقط المفاتيح التي يحتاجها الحقل.",
+  "أصبح إيقاف التلفزيون مؤقتًا يعمل مع أكثر من تلفزيون. ويمكن إيقاف كل تلفزيون مقترن أو إزالته من صفحته.",
+  "أصبح التشغيل يصل الآن إلى سماعات Sonos وسماعات DLNA الأخرى، وسماعات AirPlay مثل HomePod وجهاز Mac.",
+  "عند تغيير السماعة أثناء التشغيل ينتقل الصوت فورًا ومن النقطة نفسها، دون أن يتأخر وقت الصلاة.",
+  "لم تعد سماعات Google وNest ومجموعات السماعات تُصدر نغمة قبل كل صوت من الإطار.",
   "تعرض الإعدادات › النظام › مساحة التخزين المساحة المستخدمة وما يستخدمها، وتظهر نقطة على زر الإعدادات عند انقطاع الواي فاي أو امتلاء مساحة التخزين تقريبًا.",
   "في إطارات Onn، زر الإضاءة الخلفية في منتصف الشريط العلوي يشغّل الضوء الموجود خلف الإطار ويطفئه، ويتذكّر الإطار اختيارك.",
   "في الإعدادات › النظام خيارات إعادة الضبط: إعادة ضبط الواي فاي، وإعادة الإعداد، ومحو كل البيانات مع تحذير واضح قبلها.",

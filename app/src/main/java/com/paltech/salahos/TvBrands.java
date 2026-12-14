@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
-import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.MulticastSocket;
@@ -54,6 +53,10 @@ class TvBrands {
     private final Context ctx;
     final Map<String, Tv> found = new java.util.concurrent.ConcurrentHashMap<>();
     volatile boolean scanning;
+
+    /* a paired TV answered from an address: TvOut keeps it */
+    interface Moved { void moved(String id, String host); }
+    Moved onMove;
 
     TvBrands(Context c, SharedPreferences p) { ctx = c.getApplicationContext(); prefs = p; }
 
@@ -112,10 +115,8 @@ class TvBrands {
         final String loc = header(r, "LOCATION");
         new Thread(() -> { String n = nameOf(t, loc); if (n != null && !n.trim().isEmpty()) t.name = n.trim(); }).start();
         /* the paired TV moved to a new address: follow it */
-        if (kind.equals(prefs.getString("tvKind", "")) && sameTv(t)) prefs.edit().putString("tvHost", ip).apply();
+        if (onMove != null) onMove.moved(id, ip);
     }
-
-    private boolean sameTv(Tv t) { return t.id.equals(prefs.getString("tvId", "")); }
 
     /* the name the owner gave the TV */
     private static String nameOf(Tv t, String loc) {
@@ -140,16 +141,11 @@ class TvBrands {
 
     private static String get(String u) throws IOException { return http("GET", u); }
 
+    /* plain http on the home network: over a socket (LanHttp), since the app forbids cleartext HttpURLConnection */
     private static String http(String method, String u) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
-        c.setConnectTimeout(3000); c.setReadTimeout(4000); c.setRequestMethod(method);
-        if ("POST".equals(method)) { c.setDoOutput(true); c.getOutputStream().close(); }
-        int code = c.getResponseCode();
-        if (code >= 400) { c.disconnect(); throw new IOException("http " + code); }
-        InputStream in = c.getInputStream(); ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[4096]; int n;
-        while ((n = in.read(b)) > 0 && o.size() < 262144) o.write(b, 0, n);
-        in.close(); c.disconnect();
-        return o.toString("UTF-8");
+        LanHttp.Res r = LanHttp.req(method, u, null, "POST".equals(method) ? new byte[0] : null, 3000, 4000);
+        if (r.code >= 400) throw new IOException("http " + r.code);
+        return r.text();
     }
 
     /* ---------------- pairing ---------------- */
@@ -170,8 +166,8 @@ class TvBrands {
 
     /* ---------------- keys ---------------- */
 
-    /** Pause (true) or play on the paired TV of this kind. Off the main thread. */
-    boolean key(String kind, String host, boolean pause) {
+    /** Pause (true) or play on a paired TV of this kind. tok[0] is its token, updated when the TV gives a new one. Off the main thread. */
+    boolean key(String kind, String host, String[] tok, boolean pause) {
         try {
             if ("roku".equals(kind)) {
                 String st = tagAttr(get("http://" + host + ":8060/query/media-player"), "player", "state");
@@ -181,12 +177,11 @@ class TvBrands {
                 return true;
             }
             if ("samsung".equals(kind)) {
-                String tok = prefs.getString("tvToken", "");
-                String t2 = samsungKey(host, tok, pause ? "KEY_PAUSE" : "KEY_PLAY");
-                if (t2 != null && !t2.equals(tok)) prefs.edit().putString("tvToken", t2).apply();
+                String t2 = samsungKey(host, tok[0], pause ? "KEY_PAUSE" : "KEY_PLAY");
+                if (t2 != null) tok[0] = t2;
                 return t2 != null;
             }
-            if ("lg".equals(kind)) return lgPress(host, prefs.getString("tvToken", ""), pause ? "pause" : "play");
+            if ("lg".equals(kind)) return lgPress(host, tok[0], pause ? "pause" : "play");
         } catch (Exception e) { Log.w(TAG, kind + " key: " + e); }
         return false;
     }

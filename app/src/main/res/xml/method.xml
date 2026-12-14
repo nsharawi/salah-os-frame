@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Salah OS keyboard: English and Arabic, no settings page. -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android">
+    <subtype android:label="English" android:imeSubtypeLocale="en_US" android:imeSubtypeMode="keyboard" />
+    <subtype android:label="العربية" android:imeSubtypeLocale="ar" android:imeSubtypeMode="keyboard" />
+</input-method>

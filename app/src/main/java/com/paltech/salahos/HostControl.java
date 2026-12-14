@@ -75,6 +75,26 @@ public class HostControl {
     private volatile String apPass = "";
     private volatile String apUrl = "";
     private volatile String apIface = "";
+    /* The iPhone path (Dean, 14 Dec 2026): Android's own Local-only hotspot, which an app may start (WPA2, a name and password
+       Android picks), where the shell's start-softap is refused (the MWE: MAINLINE_NETWORK_STACK). Android runs its address,
+       DHCP and DNS; the frame serves the setup page on it. */
+    private volatile android.net.wifi.WifiManager.LocalOnlyHotspotReservation lohs;
+    private volatile boolean lohsWanted = false;
+    boolean onLohs() { return lohs != null; }
+    /* Whether a phone has joined the iPhone hotspot: the radio has a neighbour on that interface
+       (only hotspot guests there, since the frame's own Wi-Fi is down while it runs). Read at most every 2 s. */
+    private volatile long lohsSeenAt = 0; private volatile int lohsSeen = 0;
+    int lohsClients() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lohsSeenAt < 2000) return lohsSeen;
+        lohsSeenAt = now;
+        int n = 0;
+        try {
+            String r = outShell("ip neigh show dev " + (apIface == null || apIface.isEmpty() ? "wlan0" : apIface) + " 2>/dev/null");
+            if (r != null) for (String l : r.split("\n")) if (l.contains("lladdr") && !l.contains("FAILED")) n++;
+        } catch (Throwable ignored) { }
+        return lohsSeen = n;
+    }
     private volatile String preScan = "";
     /** True while the access point is running without encryption. */
     private volatile boolean apOpen = false;
@@ -1168,8 +1188,16 @@ public class HostControl {
      * must not stall is the screen.
      */
     @JavascriptInterface
-    public void netBegin() {
+    public void netBegin() { netBegin(false); }
+
+    /** The setup hotspot for an iPhone (no Web Bluetooth there): always secured, its Wi-Fi code shown as a QR. */
+    @JavascriptInterface
+    public void hotBegin() { netBegin(true); }
+
+    private void netBegin(boolean iphone) {
+        Log.i(TAG, "netBegin iphone=" + iphone + " local=" + local + " phase=" + netPhase);
         if (!local) return;
+        lohsWanted = iphone || new java.io.File("/data/local/tmp/salah-lohs").exists();
         if ("ready".equals(netPhase) || "working".equals(netPhase)) return;
         netPhase = "working";
         netWhy = "";
@@ -1251,6 +1279,8 @@ public class HostControl {
             o.put("joining", server != null ? server.joining() : "");
             o.put("open", apOpen);
             o.put("code", apCode);
+            o.put("lohs", onLohs());
+            o.put("joined", onLohs() && lohsClients() > 0);
             /* What the frame's own screen follows: somebody has joined, and then somebody has
                the page open. One at a time, in the order they happen. */
             o.put("client", dhcp != null && dhcp.served());
@@ -1291,7 +1321,7 @@ public class HostControl {
     private void bringUpHotspot() {
         try {
             if (!controlReady() && !openChannelForSetup()) {
-                netWhy = "this frame cannot control its own Wi-Fi";
+                netWhy = "this frame cannot control its own Wi-Fi"; Log.w(TAG, "hotspot: " + netWhy);
                 netPhase = "error";
                 return;
             }
@@ -1315,6 +1345,7 @@ public class HostControl {
             /* Usually already done, while the buyer was choosing a language - see netWarm(). */
             if (scanFresh()) Log.i(TAG, "using the list taken while the language was being chosen");
             else lookAround();
+            if (lohsWanted) { bringUpLohs(); return; }
 
             String ssid = frameName();
             String pass = newPassword();
@@ -1415,6 +1446,96 @@ public class HostControl {
             netPhase = "error";
             Log.w(TAG, "hotspot: " + t);
         }
+    }
+
+    private void bringUpLohs() {
+        final android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) act.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final String[] why = { "" };
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        for (int attempt = 0; attempt < 2 && lohs == null; attempt++) {
+            if (attempt == 1) {
+                /* a single-radio board may need its own Wi-Fi off before it can broadcast */
+                note("lohs", "retrying with the frame's Wi-Fi off: " + why[0]);
+                try { wm.setWifiEnabled(false); } catch (Throwable ignored) { }
+                outShell("cmd wifi set-wifi-enabled disabled 2>&1; sleep 2");
+            }
+            final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+            h.post(() -> {
+                try {
+                    wm.startLocalOnlyHotspot(new android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
+                        @Override public void onStarted(android.net.wifi.WifiManager.LocalOnlyHotspotReservation r) { lohs = r; l.countDown(); }
+                        @Override public void onStopped() { Log.w(TAG, "local-only hotspot stopped by Android"); note("lohs", "stopped by Android"); }
+                        @Override public void onFailed(int reason) { why[0] = "failed " + reason; l.countDown(); }
+                    }, h);
+                } catch (Throwable t) { why[0] = t.toString(); l.countDown(); }
+            });
+            try { l.await(25, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            if (lohs == null && why[0].length() == 0) why[0] = "no answer";
+        }
+        if (lohs == null) {
+            netWhy = "the frame would not raise its hotspot (" + why[0] + ")";
+            netPhase = "error";
+            Log.w(TAG, "local-only hotspot: " + why[0]);
+            note("lohs", "refused: " + why[0]);
+            return;
+        }
+        try {
+            String ssid = "", pass = "";
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.net.wifi.SoftApConfiguration c = lohs.getSoftApConfiguration();
+                ssid = c.getSsid() == null ? "" : c.getSsid();
+                pass = c.getPassphrase() == null ? "" : c.getPassphrase();
+            } else {
+                @SuppressWarnings("deprecation") android.net.wifi.WifiConfiguration c = lohs.getWifiConfiguration();
+                if (c != null) { ssid = c.SSID == null ? "" : c.SSID; pass = c.preSharedKey == null ? "" : c.preSharedKey; }
+            }
+            ssid = ssid.replaceAll("^\"|\"$", "");
+            /* Android gives the interface its own address; look for it (not the house Wi-Fi, loopback or dummy) */
+            String ip = "", iface = "";
+            for (int i = 0; i < 20 && ip.length() == 0; i++) {
+                String a = outShell("ip -o -4 addr show 2>/dev/null");
+                for (String line : (a == null ? "" : a).split("\n")) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\d+:\\s+(\\S+)\\s+inet\\s+([0-9.]+)/").matcher(line.trim());
+                    if (!m.find()) continue;
+                    String n = m.group(1);
+                    /* wlan0 too: this board has no AP + client at once, so Android runs the hotspot on wlan0 itself
+                       (bench MWE 1.0.268: 192.168.221.44/24 on wlan0); during setup the frame is on no other network */
+                    if (n.equals("lo") || n.startsWith("dummy") || n.startsWith("rmnet") || n.startsWith("eth")) continue;
+                    if (iface.length() == 0 || !n.equals("wlan0")) { iface = n; ip = m.group(2); }
+                    if (!n.equals("wlan0")) break;
+                }
+                if (ip.length() == 0) try { Thread.sleep(500); } catch (InterruptedException ignored) { }
+            }
+            Log.i(TAG, "local-only hotspot " + ssid + " on " + iface + " " + ip + ": " + outShell("ip -o -4 addr show 2>&1").trim());
+            if (ip.length() == 0) throw new IllegalStateException("no address on the hotspot");
+            if (server == null) server = new HotspotServer(act, this);
+            server.start();
+            apIface = iface;
+            apSsid = ssid;
+            apPass = pass;
+            apOpen = false;
+            apCode = "";      /* WPA2 guards it; the password is shown only on the frame */
+            apUrl = "http://" + ip + (server.port() == 80 ? "" : ":" + server.port()) + "/";
+            netPhase = "ready";
+            note("lohs up", ssid + " on " + iface + " " + apUrl);
+        } catch (Throwable t) {
+            netWhy = t.getClass().getSimpleName() + " " + t.getMessage();
+            netPhase = "error";
+            Log.w(TAG, "local-only hotspot: " + t);
+            lohsDown();
+        }
+    }
+
+    /** After a failed join on the iPhone path: the hotspot comes back (a new name and password), for another go. */
+    void relohs() {
+        new Thread(() -> { lohsWanted = true; netPhase = "working"; bringUpLohs(); }, "salah-relohs").start();
+    }
+
+    void lohsDown() {
+        android.net.wifi.WifiManager.LocalOnlyHotspotReservation r = lohs;
+        lohs = null;
+        if (r != null) try { r.close(); } catch (Throwable ignored) { }
     }
 
     /** The access point's interface name, which the frame prints as mApInstanceIdentifier. */
@@ -1552,6 +1673,13 @@ public class HostControl {
         apSsid = "";
         apPass = "";
         apUrl = "";
+        if (onLohs()) {
+            lohsDown();
+            netPhase = "";
+            apIface = "";
+            outShell("cmd wifi set-wifi-enabled enabled 2>&1");
+            return;
+        }
         if (!"ready".equals(netPhase)) { netPhase = ""; return; }
         netPhase = "";
         try {

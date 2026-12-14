@@ -718,14 +718,17 @@ public class MainActivity extends Activity {
     }
 
     /** The phone sent a network and the frame joined it: try the site again straight away. */
-    void onHotspotJoined() {
+    void onHotspotJoined() { onHotspotJoined(true); }
+
+    /** share false: the iPhone hotspot is already down (the phone went back to its own network), nothing to carry. */
+    void onHotspotJoined(boolean share) {
         host.markNetDone();
         handoff = true;
-        host.note("joined", "the phone's network; sharing the connection");
+        host.note("joined", share ? "the phone's network; sharing the connection" : "the phone's network");
         /* The phone is still sitting on the hotspot, and the page it is holding cannot leave the
            window it is in. Now that the frame has a connection, it carries the phone's traffic
            out through it, so that page reaches the setup session on its own. */
-        host.netShare();
+        if (share) host.netShare();
         ui.post(new Runnable() {
             @Override public void run() {
                 loadFailed = false;

@@ -469,11 +469,25 @@ final class HotspotServer {
                 @Override public void run() { attempt(ssid, sec, pass); }
             }, "salah-join").start();
             o.put("ok", true);
+            /* On the iPhone path the frame's hotspot goes down to join, and the phone with it: so it takes the pair code
+               now and carries on at salahos.com/s#<pair> once it is back on its own Wi-Fi or mobile data. */
+            if (host.onLohs()) { o.put("pair", host.pairCode()); o.put("leave", true); }
         } catch (Throwable ignored) { }
         return o.toString();
     }
 
     private void attempt(String ssid, String sec, String pass) {
+        if (host.onLohs()) {
+            try { Thread.sleep(2500); } catch (InterruptedException ignored) { }   /* time for the reply to reach the phone */
+            host.lohsDown();
+            host.outShell("cmd wifi set-wifi-enabled enabled 2>&1; sleep 2");
+            String r = FrameWifi.connect(act, ssid, sec, pass);
+            boolean ok = r.contains("Wifi is connected to \"" + ssid + "\"");
+            host.note("lohs join", ok ? "joined " + ssid : "did not join: " + r);
+            if (ok) { state = "connected"; act.onHotspotJoined(false); }
+            else { state = "failed"; stateNote = "wrong password, or the network refused us"; host.relohs(); }
+            return;
+        }
         try {
             String cmd = "cmd wifi connect-network " + HostControl.quote(ssid) + " " + sec
                     + (pass.length() > 0 && !sec.equals("open") && !sec.equals("owe") ? " " + HostControl.quote(pass) : "")

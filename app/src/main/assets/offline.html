@@ -1076,7 +1076,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     id('wh').textContent = t(head);
     if (icon === 'tick') icon = 'mok';   /* Material Symbols here (Dean, Dec 2026) */
     if (icon === 'emblem' || icon === 'hold') icon = 'mph';
-    if (icon === 'mok' && !CHIMED.done) { CHIMED.done = 1; setTimeout(function () { chime(3); }, 1400); }   /* as the check lands: after the circle (800 ms) and the check (900 to 1400 ms) */
+    if (icon === 'mok' && head === 'Connected to Wi-Fi' && !CHIMED.done) { CHIMED.done = 1; setTimeout(function () { chime(3); }, 1400); }   /* as the check lands: after the circle (800 ms) and the check (900 to 1400 ms) */
     ['spin', 'tick', 'wave', 'hold', 'errc', 'mok', 'mph'].forEach(function (k) { id(k).style.display = k === icon ? '' : 'none'; });
     id('why').hidden = true; id('wifi').hidden = true;
     id('wait').classList.remove('ctr', 'emb');   /* the setup template now, not centred (Dean, 14 Dec 2026) */

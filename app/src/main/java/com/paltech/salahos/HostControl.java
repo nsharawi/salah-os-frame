@@ -552,7 +552,7 @@ public class HostControl {
                         else if ("scan".equals(op)) wifiOut = FrameWifi.scan(act);
                         else if ("connect".equals(op)) wifiOut = FrameWifi.connect(act, ssid, sec, pass);
                         /* Settings › System › Reset options › Reset Wi-Fi: every saved network, forgotten */
-                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); wifiOut = "forgot all"; }
+                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); prefs.edit().putBoolean("net_done", false).apply(); wifiOut = "forgot all"; }   /* no network now: setup (Bluetooth with the phone too) opens again */
                         else wifiOut = FrameWifi.forget(act, ssid);
                         if ("connect".equals(op) && wifiOut.toLowerCase().contains("connected to")) markNetDone();
                     } catch (Throwable t) {

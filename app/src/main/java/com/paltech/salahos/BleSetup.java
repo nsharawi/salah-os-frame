@@ -96,9 +96,29 @@ final class BleSetup {
     /** Starts advertising if Bluetooth can (idempotent). */
     static synchronized void start(Context c, HostControl h, Joined j) {
         if (on != null) return;
+        /* Bluetooth switched off (Settings, or a reset): setup needs it, so the frame turns it on and tries again once it is up
+           (bench MWE, 14 Dec 2026: "Set up with your phone" fell to the hotspot, which Android refuses on the MWE). */
+        try {
+            BluetoothManager m = (BluetoothManager) c.getSystemService(Context.BLUETOOTH_SERVICE);
+            BluetoothAdapter a = m == null ? null : m.getAdapter();
+            if (a != null && !a.isEnabled()) {
+                if (waking) return;
+                waking = true;
+                try { a.enable(); } catch (Throwable t) { Log.w(T, "could not turn Bluetooth on", t); }
+                new Thread(() -> {
+                    for (int i = 0; i < 40 && !a.isEnabled(); i++) { try { Thread.sleep(250); } catch (InterruptedException e) { break; } }
+                    try { Thread.sleep(500); } catch (InterruptedException ignored) { }
+                    synchronized (BleSetup.class) { waking = false; if (on == null && a.isEnabled()) { BleSetup b = new BleSetup(c, h, j); if (b.open()) on = b; } }
+                }, "ble-wake").start();
+                return;
+            }
+        } catch (Throwable t) { Log.w(T, "Bluetooth check failed", t); }
         BleSetup b = new BleSetup(c, h, j);
         if (b.open()) on = b;
     }
+    private static volatile boolean waking;
+    /** True while the frame is turning Bluetooth on for setup (the page waits rather than falling to the hotspot). */
+    static boolean waking() { return waking; }
 
     static synchronized void stop() { if (on != null) { on.close(); on = null; } }
 
@@ -107,7 +127,7 @@ final class BleSetup {
         JSONObject o = new JSONObject();
         BleSetup b = on;
         try {
-            o.put("on", b != null); if (b != null) o.put("fp", b.fp);
+            o.put("on", b != null); o.put("waking", waking); if (b != null) o.put("fp", b.fp);
             if (b != null) { o.put("phone", b.phone); o.put("code", b.phone && b.comparing ? b.code : ""); o.put("comparing", b.comparing); o.put("noscan", b.noscan); o.put("picked", b.picked); o.put("lastFail", b.lastFail); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); o.put("unlocked", b.unlocked); }
         } catch (Throwable ignored) { }
         return o.toString();

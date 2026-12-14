@@ -313,9 +313,27 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
    a problem) above the title, and while work is going on an M3 linear progress bar across the top of the screen. */
 /* Every waiting screen is the approved Connecting… screen (build-v3/04): the spinner in the end column, level with the line under the title; done = the same size check in the primary colour (Dean, 14 Dec 2026) */
 #wait .wst{display:none !important}
-/* One spot for every waiting symbol (Dean, 14 Dec 2026): the centre of the end column (489 to 1191, x 840) at the middle of the screen (y 400) */
-#wait .wzi{position:absolute;inset-inline-start:65.625%;top:50%;width:88px;height:88px;margin-inline-start:-44px;margin-top:-44px !important;display:block !important}
-#wait .wzi > *{width:88px !important;height:88px !important}
+/* One spot for every waiting symbol (Dean, 14 Dec 2026): the centre of the end column (x 840) at the middle of the screen (y 400).
+   Size: the end column's content (489 to 1191 = 702 px) / phi^3 = 166, on the 8 px grid = 168 px. */
+#wait .wzi{position:absolute;inset-inline-start:65.625%;top:50%;width:168px;height:168px;margin-inline-start:-84px;margin-top:-84px !important;display:block !important}
+#wait .wzi > *{width:168px !important;height:168px !important}
+/* M3 Expressive loading indicator: the indicator is 38/48 of its box, primary colour, shapes morph with a spring while it turns (drawn in JS, m3load) */
+#wait .spin{animation:symin 500ms var(--emd) both,turn 4500ms linear infinite !important;will-change:transform}
+#wait .spin path{fill:var(--p);stroke:none}
+/* Every symbol enters as M3 icons do: fade and scale up, emphasized decelerate, medium 4 (400 ms) */
+#wait .wave,#wait .msym{animation:symin 400ms var(--emd) both !important}
+#wait .msym svg{width:100%;height:100%}
+#wait .msym.ok svg{animation:reveal 300ms var(--emd) 150ms both !important}
+[dir=rtl] #wait .msym.ok svg{animation-name:revealr !important}
+#wait .msym.err{animation:symin 400ms var(--emd) both,shake 280ms ease-in-out 400ms !important}
+/* Wi-Fi: the arcs light from the dot outward, M3 standard easing, long 2 (500 ms) apart */
+#wait .wave path{animation:wv 1500ms cubic-bezier(.2,0,0,1) infinite}
+#wait .wave .w2{animation-delay:250ms}#wait .wave .w3{animation-delay:500ms}
+/* Phone: waiting on the person, so it breathes gently (standard easing, extra long 4 = 1000 ms each way) */
+#wait #mph svg{animation:breathe 2000ms cubic-bezier(.2,0,0,1) 400ms infinite}
+@keyframes symin{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(.92)}}
+@media (prefers-reduced-motion:reduce){#wait .wzi *{animation:none !important}}
 #wait .spin,#wait .tick{width:88px;height:88px}
 #wait .tick circle{fill:none;stroke:var(--p);stroke-width:3}
 #wait .tick path{stroke:var(--p)}
@@ -362,7 +380,8 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     <p class="why" id="why" hidden></p>
   </div>
   <div class="wzr"><div class="wzi" style="display:flex;justify-content:center">
-    <svg class="spin" id="spin" viewBox="0 0 48 48" role="progressbar" aria-label="Working"><circle cx="24" cy="24" r="20"/></svg>
+    <svg class="spin" id="spin" viewBox="-24 -24 48 48" role="progressbar" aria-label="Working"><path id="spinp"/></svg>
+    <div class="msym" id="mph" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M280-40q-33 0-56.5-23.5T200-120v-720q0-33 23.5-56.5T280-920h400q33 0 56.5 23.5T760-840v720q0 33-23.5 56.5T680-40H280Zm0-120v40h400v-40H280Zm0-80h400v-480H280v480Zm0-560h400v-40H280v40Zm0 0v-40 40Zm0 640v40-40Z"/></svg></div>
     <svg class="tick" id="tick" viewBox="0 0 48 48" style="display:none" aria-hidden="true"><circle cx="24" cy="24" r="20"/><path d="M15.5 24.5l6 6L32.5 19"/></svg>
     <svg class="wave" id="wave" viewBox="0 0 48 48" style="display:none" role="progressbar" aria-label="Connecting"><path class="w3" d="M8 20a22 22 0 0 1 32 0"/><path class="w2" d="M13.5 25.5a14 14 0 0 1 21 0"/><path class="w1" d="M19 31a6.5 6.5 0 0 1 10 0"/><circle cx="24" cy="36" r="2.4"/></svg>
     <div class="msym err" id="errc" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M503.5-289.48q9.5-9.48 9.5-23.5t-9.48-23.52q-9.48-9.5-23.5-9.5t-23.52 9.48q-9.5 9.48-9.5 23.5t9.48 23.52q9.48 9.5 23.5 9.5t23.52-9.48ZM453-433h60v-253h-60v253Zm27.27 353q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z"/></svg></div>
@@ -566,6 +585,41 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
      the rest of this file has been read. */
   var NET = { list: [], open: null, busy: false, note: '', bad: false };
   var LOCK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>';
+  /* M3 Expressive loading indicator (material-components: LoadingIndicator): seven shapes from the M3 shape library
+     (soft burst, 9-sided cookie, pentagon, pill, sunny, 4-sided cookie, oval) morph one into the next every 650 ms with a
+     spring, while the whole indicator turns; the indicator is 38/48 of its box. Each shape is sampled as 96 points around
+     the centre, so any one can morph into any other. Still under reduced motion. */
+  (function () {
+    var N = 64, R0 = 19, TAU = Math.PI * 2;
+    function star(k, d) { return function (a) { return 1 + d * Math.cos(k * a); }; }
+    function poly(k, rnd) { return function (a) { var s = TAU / k, x = ((a % s) + s) % s - s / 2; var r = Math.cos(Math.PI / k) / Math.cos(x); return 1 - rnd + rnd * 0.9 + (r - 1) * (1 - rnd) * 1.0; }; }
+    function pill(a) { var c = Math.cos(a), s2 = Math.sin(a), h = 0.55, w = 1; /* capsule: half width 1, half height 0.55 */
+      var lo = 0, hi = 2; for (var i = 0; i < 24; i++) { var m = (lo + hi) / 2, x = Math.abs(m * c), y = Math.abs(m * s2), dx = Math.max(0, x - (w - h)); if (dx * dx + y * y <= h * h) lo = m; else hi = m; } return lo / 0.85; }
+    function oval(a) { var A = 1, B = 0.78; return A * B / Math.sqrt(Math.pow(B * Math.cos(a), 2) + Math.pow(A * Math.sin(a), 2)); }
+    var SH = [star(10, 0.07), star(9, 0.1), poly(5, 0.2), pill, star(8, 0.05), star(4, 0.14), oval].map(function (f) {
+      var r = [], mx = 0; for (var i = 0; i < N; i++) { var v = f(i / N * TAU); r.push(v); mx = Math.max(mx, v); }
+      return r.map(function (v) { return v / mx; });
+    });
+    function spring(t) { return 1 - Math.exp(-6 * t) * Math.cos(9 * t); }   /* M3 expressive fast spatial spring, damping ~0.6 */
+    function path(r, rot) {
+      var d = ''; for (var i = 0; i < N; i++) { var a = i / N * TAU + rot, x = (R0 * r[i] * Math.cos(a)).toFixed(2), y = (R0 * r[i] * Math.sin(a)).toFixed(2); d += (i ? 'L' : 'M') + x + ' ' + y; }
+      return d + 'Z';
+    }
+    var t0 = 0, still = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+    function frame(now) {
+      var el = document.getElementById('spinp');
+      if (el && el.parentNode.style.display !== 'none' && el.parentNode.getBoundingClientRect().width) {
+        if (!t0) t0 = now;
+        var e = still ? 0 : now - t0, k = Math.floor(e / 650), f = (e % 650) / 650;
+        var a = SH[k % SH.length], b = SH[(k + 1) % SH.length], m = spring(Math.min(1, f * 1.4)), r = [];
+        for (var i = 0; i < N; i++) r.push(a[i] + (b[i] - a[i]) * m);
+        /* steps a quarter turn with each morph; the steady turn (one in 4.5 s) is CSS on the compositor, so it never stutters */
+        el.setAttribute('d', path(r, still ? 0 : (k + m) * Math.PI / 2));
+      } else t0 = 0;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  })();
   /* Wi-Fi never breaks at its hyphen (U+2011) */
   function t(s) { var r = lang === 'ar' && AR[s] ? AR[s] : s; return typeof r === 'string' ? r.replace(/Wi-Fi/g, 'Wi\u2011Fi') : r; }
   function id(x) { return document.getElementById(x); }
@@ -967,10 +1021,11 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     if (strong) id('wp').innerHTML = '<b style="unicode-bidi:isolate">' + esc(sub) + '</b>'; else id('wp').textContent = sub;
     id('wh').textContent = t(head);
     if (icon === 'tick') icon = 'mok';   /* Material Symbols here (Dean, Dec 2026) */
-    ['spin', 'tick', 'wave', 'hold', 'errc', 'mok'].forEach(function (k) { id(k).style.display = k === icon ? '' : 'none'; });
+    if (icon === 'emblem' || icon === 'hold') icon = 'mph';
+    ['spin', 'tick', 'wave', 'hold', 'errc', 'mok', 'mph'].forEach(function (k) { id(k).style.display = k === icon ? '' : 'none'; });
     id('why').hidden = true; id('wifi').hidden = true;
     id('wait').classList.remove('ctr', 'emb');   /* the setup template now, not centred (Dean, 14 Dec 2026) */
-    wstat({ mok: 'ok', spin: 'busy', wave: 'wifi', hold: 'phone', errc: 'err', emblem: 'phone' }[icon] || 'busy');
+    wstat({ mok: 'ok', spin: 'busy', wave: 'wifi', mph: 'phone', errc: 'err' }[icon] || 'busy');
     screen('wait');
   }
 

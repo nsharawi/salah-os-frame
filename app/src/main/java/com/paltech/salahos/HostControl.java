@@ -1407,8 +1407,11 @@ public class HostControl {
                     java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\d+:\\s+(\\S+)\\s+inet\\s+([0-9.]+)/").matcher(line.trim());
                     if (!m.find()) continue;
                     String n = m.group(1);
-                    if (n.equals("lo") || n.startsWith("dummy") || n.equals("wlan0") || n.startsWith("rmnet") || n.startsWith("eth")) continue;
-                    iface = n; ip = m.group(2); break;
+                    /* wlan0 too: this board has no AP + client at once, so Android runs the hotspot on wlan0 itself
+                       (bench MWE 1.0.268: 192.168.221.44/24 on wlan0); during setup the frame is on no other network */
+                    if (n.equals("lo") || n.startsWith("dummy") || n.startsWith("rmnet") || n.startsWith("eth")) continue;
+                    if (iface.length() == 0 || !n.equals("wlan0")) { iface = n; ip = m.group(2); }
+                    if (!n.equals("wlan0")) break;
                 }
                 if (ip.length() == 0) try { Thread.sleep(500); } catch (InterruptedException ignored) { }
             }

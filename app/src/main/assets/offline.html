@@ -362,7 +362,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
       <div class="qcap" id="bcap"></div>
       <div class="chip" id="bchip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>app.salahos.com/ble</div>
       <!-- Wi-Fi on the frame itself, for an iPhone (no Bluetooth from a web page): right under the code (Dean, Dec 2026) -->
-      <div class="orl" id="bor" hidden></div><button class="btn ghost" id="bwifi" type="button" hidden></button>
+      <div class="orl" id="bor" hidden></div><button class="btn ghost" id="bwifi" type="button" hidden></button><button class="btn ghost" id="biph" type="button" hidden></button>
     </div>
     <!-- iPhone (no Web Bluetooth): the device's own secured Wi-Fi as a code the Camera joins, then the setup page (Dean, 14 Dec 2026) -->
     <div class="codebox" id="lbox" hidden>
@@ -1000,7 +1000,8 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     id('hwifi').hidden = true; id('hover').hidden = true; id('hb').hidden = true;
     var bw = id('bwifi'); bw.textContent = t('Choose Wi-Fi on this device'); bw.onclick = ownList; bw.hidden = !OWNED; id('bor').textContent = t('or'); id('bor').hidden = !OWNED;
     /* an iPhone can't use Bluetooth from a web page: it joins the device's own secured Wi-Fi instead (Dean, 14 Dec 2026) */
-    if (F && F.hotBegin) { var ho = id('hover'); ho.textContent = t('Set up with an iPhone'); ho.onclick = iphoneSetup; ho.hidden = false; }
+    var ho = id('biph'); ho.textContent = t('Set up with an iPhone'); ho.onclick = iphoneSetup; ho.hidden = !(F && F.hotBegin);
+    if (!ho.hidden) { id('bor').textContent = t('or'); id('bor').hidden = false; }
     screen('hot');
     return true;
   }

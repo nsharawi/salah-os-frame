@@ -127,7 +127,7 @@ final class BleSetup {
         JSONObject o = new JSONObject();
         BleSetup b = on;
         try {
-            o.put("on", b != null); o.put("waking", waking); if (b != null) o.put("fp", b.fp);
+            o.put("on", b != null); o.put("waking", waking); if (b != null) { o.put("fp", b.fp); o.put("tag", tag(b.ctx)); }
             if (b != null) { o.put("phone", b.phone); o.put("code", b.phone && b.comparing ? b.code : ""); o.put("comparing", b.comparing); o.put("noscan", b.noscan); o.put("picked", b.picked); o.put("lastFail", b.lastFail); o.put("state", b.state); o.put("joining", b.joining); o.put("failed", b.failed); o.put("unlocked", b.unlocked); }
         } catch (Throwable ignored) { }
         return o.toString();
@@ -151,7 +151,10 @@ final class BleSetup {
             server.addService(svc);
             /* the name a phone's chooser shows; the frame's own name goes back when setup ends */
             oldName = a.getName();
-            try { a.setName("Salah OS Setup"); } catch (Throwable ignored) { }
+            /* Chrome's pairing list shows this name (the bench MWE showed its chip's "rk3326"). The name is set before
+               advertising starts and waited on (up to 2 s), so the very first scan already carries it. */
+            final String nm = "Salah OS " + tag(ctx);   /* "Salah OS 1A2B": the QR carries the same 4 characters, so the phone's list shows this frame alone */
+            try { a.setName(nm); for (int i = 0; i < 20 && !nm.equals(a.getName()); i++) Thread.sleep(100); } catch (Throwable ignored) { }
             AdvertiseSettings set = new AdvertiseSettings.Builder()
                     .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED).setConnectable(true).setTimeout(0)
                     .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM).build();
@@ -181,6 +184,13 @@ final class BleSetup {
        and changes when an attempt fails or is turned down (the QR changes with it); each hello gets a fresh nonce, so each
        attempt still derives its own key and figures. */
     private volatile String fp = "";
+    /** 4 characters that stay with this frame (from its Android ID), shown in its Bluetooth name and carried in the QR. */
+    static String tag(Context c) {
+        String id = "";
+        try { id = android.provider.Settings.Secure.getString(c.getContentResolver(), android.provider.Settings.Secure.ANDROID_ID); } catch (Throwable ignored) { }
+        if (id == null || id.length() < 4) id = "0000";
+        return id.substring(id.length() - 4).toUpperCase(java.util.Locale.ROOT);
+    }
     private void newSession() throws Exception {
         KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
         g.initialize(new ECGenParameterSpec("secp256r1"));

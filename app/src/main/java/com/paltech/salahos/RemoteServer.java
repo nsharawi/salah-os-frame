@@ -41,6 +41,7 @@ final class RemoteServer {
     private static final long REST = 60 * 1000L;
     private static final int MAX_PHONES = 8;                       /* a household; a full list asks to remove one */
     private static final long IDLE = 90L * 24 * 3600 * 1000;      /* a phone unused this long drops off by itself */
+    private static final long GOOD_CLOCK = 1735689600000L;         /* 1 Jan 2025: earlier means the clock isn't set */
 
     private final MainActivity act;
     private final HostControl host;
@@ -96,8 +97,14 @@ final class RemoteServer {
         try { a = new JSONArray(prefs.getString("remote_phones", "[]")); } catch (Throwable t) { return new JSONArray(); }
         long now = System.currentTimeMillis();
         JSONArray keep = new JSONArray();
-        for (int i = 0; i < a.length(); i++) { JSONObject p = a.optJSONObject(i); if (p != null && now - Math.max(p.optLong("seen"), p.optLong("at")) < IDLE) keep.put(p); }
-        if (keep.length() != a.length()) save(keep);
+        /* a clock that isn't set yet (before network time, after a power cut) or a stamp from such a clock never drops a phone */
+        if (now < GOOD_CLOCK) return a;
+        boolean fixed = false;
+        for (int i = 0; i < a.length(); i++) { JSONObject p = a.optJSONObject(i); if (p == null) continue;
+            long last = Math.max(p.optLong("seen"), p.optLong("at"));
+            if (last < GOOD_CLOCK || last > now + IDLE) { try { p.put("seen", now); } catch (Throwable ignored) { } keep.put(p); fixed = true; }
+            else if (now - last < IDLE) keep.put(p); }
+        if (fixed || keep.length() != a.length()) save(keep);
         return keep;
     }
 

@@ -192,8 +192,7 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 :root{--emd:cubic-bezier(.05,.7,.1,1);--spring:cubic-bezier(.34,1.4,.64,1)}
 #hot.on .wzl{animation:rise .35s var(--emd) both}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
-#bbox .qrcard{will-change:transform;animation:breathe 3.2s cubic-bezier(.4,0,.2,1) infinite alternate}
-@keyframes breathe{to{transform:scale(1.015)}}
+/* Codes stay perfectly still, so a camera can read them at once (Dean, 14 Dec 2026) */
 #cqrc:not([hidden]){animation:grow .3s var(--spring) both}
 @keyframes grow{from{opacity:0;transform:scale(.82)}}
 .tiles span{animation:tpop .32s var(--spring) both}.tiles span+span{animation-delay:.07s}
@@ -334,7 +333,6 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
 /* Wi-Fi: the arcs light from the dot outward, M3 standard easing, long 2 (500 ms) apart */
 #wait .wave path{animation:wv 1500ms cubic-bezier(.2,0,0,1) infinite}
 #wait .wave .w2{animation-delay:250ms}#wait .wave .w3{animation-delay:500ms}
-/* Phone: waiting on the person, so it breathes gently (standard easing, extra long 4 = 1000 ms each way) */
 /* Phone: a close line sketch of the top of a phone (Dean, 14 Dec 2026): Wi-Fi networks, a tap on one, then the password box
    and a keyboard while dots are typed. 272 x 272 (168 x phi), 8 px lines in the primary colour, round ends; one 10 s loop,
    M3 standard easing; opacity and transform only. */
@@ -374,7 +372,6 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
   78%{opacity:.6;transform:translate(140px,200px) scale(.7)}
   84%,100%{opacity:0;transform:translate(140px,200px) scale(1.3)}}
 @keyframes symin{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
-@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(.92)}}
 @media (prefers-reduced-motion:reduce){#wait .wzi *{animation:none !important}}
 #wait .spin,#wait .tick{width:88px;height:88px}
 #wait .tick circle{fill:none;stroke:var(--p);stroke-width:3}

@@ -495,6 +495,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     'That didn’t connect. Try again from your phone.': 'لم يتم الاتصال. حاول مرة أخرى من هاتفك.',
     'Step 1 of 3': 'الخطوة 1 من 3', 'Your device uses the internet for prayer times and updates.': 'يستخدم جهازك الإنترنت للحصول على المواقيت والتحديثات.',
     'Enter the Wi-Fi password.': 'أدخل كلمة مرور Wi-Fi.', 'Connecting…': 'جارٍ الاتصال…', 'This may take a few seconds.': 'قد يستغرق ذلك بضع ثوانٍ.',
+    'Setup with your phone is not available right now. Please choose a Wi-Fi network on this device.': 'الإعداد من الهاتف غير متاح حاليًا. يُرجى اختيار شبكة Wi-Fi من هذا الجهاز.',
     'Set up with your phone': 'الإعداد من هاتفك', 'Choose your masjid': 'اختر مسجدك', 'Choose your adhan': 'اختر الأذان',
     'For prayer times and updates.': 'للحصول على المواقيت والتحديثات.', 'Prayer and iqamah times come from it.': 'منه تأتي مواقيت الصلاة والإقامة.',
     'Select a voice and set the volume.': 'اختر صوت المؤذن واضبط مستوى الصوت.'
@@ -598,7 +599,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     /* A frame with Bluetooth opens on its welcome and the code for the phone at once: no hotspot, no waiting. */
     id('nphone').textContent = t('Set up with your phone');
     id('nphone').onclick = function () { if (!bleFirst()) phoneSetup(); };
-    id('nphone').hidden = !(F && (F.bleBegin || F.netBegin));
+    id('nphone').hidden = !(F && (F.bleBegin || (F.netBegin && !OWNED)));
     /* Device first (Dean, Dec 2026): a frame that runs its own Wi-Fi goes straight to its list. */
     if (OWNED) { netOpen(); return; }
     if (bleFirst()) return;
@@ -635,6 +636,14 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
   }
   /* Setup starts from the frame's own hotspot: the phone does the typing. */
   function phoneSetup() {
+    /* No hotspot on a frame that has Bluetooth and runs its own Wi-Fi (Dean, 14 Dec 2026): the hotspot was open (no password)
+       and Android refuses it on the MWE. If Bluetooth setup can't start, the frame's own list, with a line saying so. */
+    if (F && F.bleBegin && OWNED_EARLY()) {
+      clearInterval(TICK); TICK = 0; FROMHOT = true;
+      netOpen();
+      id('np').textContent = t('Setup with your phone is not available right now. Please choose a Wi-Fi network on this device.');
+      return;
+    }
     FROMHOT = false;
     id('wait').classList.remove('ctr', 'emb'); id('errc').style.display = id('mok').style.display = 'none';
     if (!F || !F.netBegin) { if (OWNED) netOpen(); return; }   /* an older frame */

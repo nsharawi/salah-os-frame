@@ -79,7 +79,51 @@ class TvOut {
     /* Roku, Samsung and LG (TvBrands); Google TV and Android TV are this class's own */
     private final TvBrands brands;
 
-    TvOut(Context c, SharedPreferences p) { ctx = c.getApplicationContext(); prefs = p; brands = new TvBrands(c, p); }
+    TvOut(Context c, SharedPreferences p) { ctx = c.getApplicationContext(); prefs = p; brands = new TvBrands(c, p); brands.onMove = this::moved; }
+
+    /* ---------------- the paired TVs: prefs "tvs", [{id, name, host, kind, token, on}] ---------------- */
+
+    /** The paired TVs; an older frame's single TV (tvId, tvName, tvHost, tvKind, tvToken) comes over once. */
+    private synchronized JSONArray paired() {
+        try {
+            String j = prefs.getString("tvs", null);
+            if (j != null) return new JSONArray(j);
+            JSONArray a = new JSONArray();
+            String id = prefs.getString("tvId", "");
+            if (!id.isEmpty()) a.put(new JSONObject().put("id", id).put("name", prefs.getString("tvName", id)).put("host", prefs.getString("tvHost", ""))
+                    .put("kind", prefs.getString("tvKind", "")).put("token", prefs.getString("tvToken", "")).put("on", true));
+            prefs.edit().putString("tvs", a.toString()).remove("tvId").remove("tvName").remove("tvHost").remove("tvKind").remove("tvToken").apply();
+            return a;
+        } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private synchronized void keep(JSONArray a) { prefs.edit().putString("tvs", a.toString()).apply(); }
+
+    /** Adds a newly paired TV (or replaces it, when paired again), switched on. */
+    private synchronized void add(String id, String name, String host, String kind, String token) {
+        JSONArray a = paired(), b = new JSONArray();
+        try {
+            for (int i = 0; i < a.length(); i++) { JSONObject t = a.getJSONObject(i); if (!id.equals(t.optString("id"))) b.put(t); }
+            b.put(new JSONObject().put("id", id).put("name", name).put("host", host).put("kind", kind).put("token", token == null ? "" : token).put("on", true));
+        } catch (Exception ignored) { }
+        keep(b);
+    }
+
+    /** A paired TV answered from an address: keep it, so its key press finds it. */
+    private synchronized void moved(String id, String host) {
+        JSONArray a = paired();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject t = a.optJSONObject(i);
+            if (t != null && id.equals(t.optString("id")) && !host.equals(t.optString("host"))) { try { t.put("host", host); } catch (Exception ignored) { } keep(a); return; }
+        }
+    }
+
+    /** Switches one paired TV on (paused with the others) or off (left alone). */
+    synchronized void turn(String id, boolean on) {
+        JSONArray a = paired();
+        for (int i = 0; i < a.length(); i++) { JSONObject t = a.optJSONObject(i); if (t != null && id.equals(t.optString("id"))) try { t.put("on", on); } catch (Exception ignored) { } }
+        keep(a);
+    }
 
     /* ---------------- finding TVs (20 s at a time, like CastOut) ---------------- */
 
@@ -132,10 +176,10 @@ class TvOut {
         t.name = i.getServiceName(); t.id = t.name; t.host = i.getHost().getHostAddress(); t.seen = System.currentTimeMillis();
         tvs.put(t.id, t);
         /* the paired TV moved to a new address: follow it */
-        if (t.id.equals(prefs.getString("tvId", ""))) prefs.edit().putString("tvHost", t.host).apply();
+        moved(t.id, t.host);
     }
 
-    /** {scanning, found: [{id, name}], tv: {id, name} | null, pair: idle|busy|code|ok|bad|fail, who} */
+    /** {scanning, found: [{id, name, brand}], tvs: [{id, name, brand, on}], tv: the first of them | null, pair: idle|busy|code|allow|ok|bad|fail, who} */
     String list() {
         JSONObject o = new JSONObject();
         try {
@@ -143,13 +187,29 @@ class TvOut {
             for (Tv t : tvs.values()) a.put(new JSONObject().put("id", t.id).put("name", t.name).put("brand", "Google TV"));
             for (TvBrands.Tv t : brands.found.values()) a.put(new JSONObject().put("id", t.id).put("name", t.name).put("brand", TvBrands.brand(t.kind)));
             o.put("scanning", scanning || brands.scanning).put("found", a).put("pair", pairState).put("who", pairWho);
-            String id = prefs.getString("tvId", "");
-            o.put("tv", id.isEmpty() ? JSONObject.NULL : new JSONObject().put("id", id).put("name", prefs.getString("tvName", id)).put("brand", TvBrands.brand(prefs.getString("tvKind", ""))));
+            JSONArray p = paired(), mine = new JSONArray();
+            for (int i = 0; i < p.length(); i++) {
+                JSONObject t = p.getJSONObject(i);
+                mine.put(new JSONObject().put("id", t.optString("id")).put("name", t.optString("name")).put("brand", TvBrands.brand(t.optString("kind"))).put("on", t.optBoolean("on", true)));
+            }
+            o.put("tvs", mine).put("tv", mine.length() > 0 ? mine.get(0) : JSONObject.NULL);
         } catch (Exception ignored) { }
         return o.toString();
     }
 
-    void forget() { closeRemote(); prefs.edit().remove("tvId").remove("tvName").remove("tvHost").remove("tvKind").remove("tvToken").apply(); }
+    /** Forgets every paired TV. */
+    void forget() { closeAll(); synchronized (this) { keep(new JSONArray()); } }
+
+    /** Forgets one paired TV. */
+    void forget(String id) {
+        String host = "";
+        synchronized (this) {
+            JSONArray a = paired(), b = new JSONArray();
+            for (int i = 0; i < a.length(); i++) { JSONObject t = a.optJSONObject(i); if (t == null) continue; if (id.equals(t.optString("id"))) host = t.optString("host"); else b.put(t); }
+            keep(b);
+        }
+        if (!host.isEmpty()) closeRemote(host);
+    }
 
     /* ---------------- this frame's certificate (Android keystore; made once) ---------------- */
 
@@ -259,7 +319,7 @@ class TvOut {
         if (b != null) {   /* Roku answers at once; Samsung and LG ask on the TV: "allow" while they wait */
             closePair(); pairState = "busy"; pairWho = b.name;
             brands.pair(b, (st, tok) -> {
-                if ("ok".equals(st)) { closeRemote(); prefs.edit().putString("tvId", b.id).putString("tvName", b.name).putString("tvHost", b.host).putString("tvKind", b.kind).putString("tvToken", tok == null ? "" : tok).apply(); Log.i(TAG, "paired with " + b.name + " (" + b.kind + ")"); }
+                if ("ok".equals(st)) { add(b.id, b.name, b.host, b.kind, tok); Log.i(TAG, "paired with " + b.name + " (" + b.kind + ")"); }
                 pairState = st;
             });
             return;
@@ -308,7 +368,8 @@ class TvOut {
                 Map<Integer, Object> r = parse(read(s.getInputStream()));
                 if (!okStatus(r)) { pairState = "bad"; return; }
                 Tv t = tvs.get(pairWho);
-                prefs.edit().putString("tvId", pairWho).putString("tvName", pairWho).putString("tvHost", t != null ? t.host : prefs.getString("tvHost", "")).remove("tvKind").remove("tvToken").apply();
+                closeRemote(t != null ? t.host : "");
+                add(pairWho, pairWho, t != null ? t.host : "", "", "");
                 pairState = "ok";
                 Log.i(TAG, "paired with " + pairWho);
             } catch (Exception e) { Log.w(TAG, "code: " + e); pairState = "fail"; }
@@ -323,69 +384,105 @@ class TvOut {
 
     void cancelPair() { closePair(); pairState = "idle"; }
 
-    /* ---------------- remote (port 6466) ---------------- */
+    /* ---------------- remote (port 6466), one link per Google TV ---------------- */
 
-    private SSLSocket rs;
-    private volatile boolean active;
-    private final Runnable idle = this::closeRemote;
+    private static final class Link { SSLSocket s; volatile boolean active; Runnable idle; }
+    private final Map<String, Link> links = new ConcurrentHashMap<>();
 
-    synchronized void closeRemote() {
-        try { if (rs != null) rs.close(); } catch (Exception ignored) { }
-        rs = null; active = false;
+    void closeRemote(String host) {
+        Link l = links.remove(host);
+        if (l == null) return;
+        if (l.idle != null) h.removeCallbacks(l.idle);
+        try { if (l.s != null) l.s.close(); } catch (Exception ignored) { }
+        l.active = false;
     }
 
-    /** Connects (if it isn't) and waits up to 6 s for the TV's hello. */
-    private boolean ready() {
-        synchronized (this) { if (rs != null && active) return true; }
-        String host = prefs.getString("tvHost", "");
-        if (host.isEmpty()) return false;
+    void closeAll() { for (String k : links.keySet()) closeRemote(k); }
+
+    /** Connects to this TV (if it isn't) and waits up to 6 s for its hello. */
+    private Link ready(String host) {
+        Link l = links.get(host);
+        if (l != null && l.active) return l;
+        if (host.isEmpty()) return null;
         try {
             final SSLSocket s = open(host, 6466);
             s.setSoTimeout(0);
-            synchronized (this) { closeRemote(); rs = s; }
-            Thread rd = new Thread(() -> loop(s)); rd.setDaemon(true); rd.start();
-            for (int i = 0; i < 60 && !active; i++) Thread.sleep(100);
-            return active;
+            closeRemote(host);
+            final Link n = new Link(); n.s = s;
+            links.put(host, n);
+            Thread rd = new Thread(() -> loop(host, n)); rd.setDaemon(true); rd.start();
+            for (int i = 0; i < 60 && !n.active; i++) Thread.sleep(100);
+            return n.active ? n : null;
         } catch (Exception e) {
-            Log.w(TAG, "remote: " + e);
+            Log.w(TAG, "remote " + host + ": " + e);
             scan();   /* it may have a new address: look again, so the next press finds it */
-            return false;
+            return null;
         }
     }
 
-    private void loop(SSLSocket s) {
+    private void loop(String host, Link l) {
         try {
-            InputStream in = s.getInputStream(); OutputStream out = s.getOutputStream();
+            InputStream in = l.s.getInputStream(); OutputStream out = l.s.getOutputStream();
             while (true) {
                 Map<Integer, Object> m = parse(read(in));
                 if (m.containsKey(1)) {   /* remote_configure: answer with ours */
                     byte[] info = msg(1, "Salah OS", 2, "Salah OS", 3, 1, 4, "1", 5, "com.paltech.salahos", 6, "1.0");
-                    synchronized (this) { send(out, msg(1, msg(1, 622, 2, info))); }
+                    synchronized (l) { send(out, msg(1, msg(1, 622, 2, info))); }
                 } else if (m.containsKey(2)) {   /* remote_set_active */
-                    synchronized (this) { send(out, msg(2, msg(1, 622))); }
-                    active = true;
+                    synchronized (l) { send(out, msg(2, msg(1, 622))); }
+                    l.active = true;
                 } else if (m.containsKey(8)) {   /* ping: answer with its number */
                     Map<Integer, Object> p = parse((byte[]) m.get(8));
                     Object v = p.get(1);
-                    synchronized (this) { send(out, msg(9, msg(1, v == null ? 0L : (Long) v))); }
+                    synchronized (l) { send(out, msg(9, msg(1, v == null ? 0L : (Long) v))); }
                 } else if (m.containsKey(3)) { Log.w(TAG, "the TV answered with an error"); }
             }
         } catch (Exception e) {
-            synchronized (this) { if (rs == s) { rs = null; active = false; } }
+            l.active = false;
+            links.remove(host, l);
         }
     }
 
-    /** One key press on the paired TV (KEY_PAUSE or KEY_PLAY). Runs off the main thread; true when sent. */
+    /** One key press (KEY_PAUSE or KEY_PLAY) on every paired TV that is switched on, all at once. Off the main thread; true when any took it. */
     boolean key(int code) {
-        String kind = prefs.getString("tvKind", "");
-        if (!kind.isEmpty()) return brands.key(kind, prefs.getString("tvHost", ""), code == KEY_PAUSE);
-        if (!ready()) return false;
+        JSONArray a = paired();
+        java.util.List<Thread> ts = new java.util.ArrayList<>();
+        final boolean[] any = { false };
+        for (int i = 0; i < a.length(); i++) {
+            final JSONObject t = a.optJSONObject(i);
+            if (t == null || !t.optBoolean("on", true)) continue;
+            Thread th = new Thread(() -> { if (keyOne(t, code)) synchronized (any) { any[0] = true; } });
+            th.start(); ts.add(th);
+        }
+        for (Thread th : ts) try { th.join(15000); } catch (InterruptedException ignored) { }
+        return any[0];
+    }
+
+    private boolean keyOne(JSONObject t, int code) {
+        String kind = t.optString("kind"), host = t.optString("host"), id = t.optString("id");
+        if (!kind.isEmpty()) {
+            String[] tok = { t.optString("token") };
+            boolean ok = brands.key(kind, host, tok, code == KEY_PAUSE);
+            if (!tok[0].equals(t.optString("token"))) token(id, tok[0]);
+            return ok;
+        }
+        Link l = ready(host);
+        if (l == null) return false;
         try {
-            synchronized (this) { if (rs == null) return false; send(rs.getOutputStream(), msg(10, msg(1, code, 2, 3))); }   /* direction SHORT */
-            Log.i(TAG, "key " + code);
-            h.removeCallbacks(idle); h.postDelayed(idle, 5 * 60000);   /* keep the link a few minutes, for the press after */
+            synchronized (l) { send(l.s.getOutputStream(), msg(10, msg(1, code, 2, 3))); }   /* direction SHORT */
+            Log.i(TAG, "key " + code + " to " + id);
+            if (l.idle != null) h.removeCallbacks(l.idle);
+            l.idle = () -> closeRemote(host);
+            h.postDelayed(l.idle, 5 * 60000);   /* keep the link a few minutes, for the press after */
             return true;
-        } catch (Exception e) { Log.w(TAG, "key: " + e); closeRemote(); return false; }
+        } catch (Exception e) { Log.w(TAG, "key: " + e); closeRemote(host); return false; }
+    }
+
+    /** A Samsung gave a new token: keep it with that TV. */
+    private synchronized void token(String id, String tok) {
+        JSONArray a = paired();
+        for (int i = 0; i < a.length(); i++) { JSONObject t = a.optJSONObject(i); if (t != null && id.equals(t.optString("id"))) try { t.put("token", tok); } catch (Exception ignored) { } }
+        keep(a);
     }
 
     static String model() { return Build.MODEL; }

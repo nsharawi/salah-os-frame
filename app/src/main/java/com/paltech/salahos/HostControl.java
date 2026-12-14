@@ -375,7 +375,7 @@ public class HostControl {
     @JavascriptInterface
     public void tvScan() { if (trusted) tv.scan(); }
 
-    /** {scanning, found: [{id, name}], tv: {id, name} | null, pair: idle|busy|code|ok|bad|fail, who} */
+    /** {scanning, found: [{id, name, brand}], tvs: [{id, name, brand, on}], tv: the first | null, pair: idle|busy|code|allow|ok|bad|fail, who} */
     @JavascriptInterface
     public String tvList() { return trusted ? tv.list() : "{}"; }
 
@@ -391,11 +391,19 @@ public class HostControl {
     @JavascriptInterface
     public void tvCancel() { if (trusted) tv.cancelPair(); }
 
-    /** Forgets the paired TV. */
+    /** Forgets every paired TV. */
     @JavascriptInterface
     public void tvForget() { if (trusted) tv.forget(); }
 
-    /** One press on the paired TV: "pause" or "play". */
+    /** Forgets one paired TV. */
+    @JavascriptInterface
+    public void tvForget(String id) { if (trusted && id != null) tv.forget(id); }
+
+    /** Switches one paired TV on (it pauses with the others) or off. */
+    @JavascriptInterface
+    public void tvOn(String id, boolean on) { if (trusted && id != null) tv.turn(id, on); }
+
+    /** One press on every paired TV that is on: "pause" or "play". */
     @JavascriptInterface
     public void tvKey(final String k) {
         if (!trusted) return;

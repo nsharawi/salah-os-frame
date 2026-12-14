@@ -54,6 +54,10 @@ class TvBrands {
     final Map<String, Tv> found = new java.util.concurrent.ConcurrentHashMap<>();
     volatile boolean scanning;
 
+    /* a paired TV answered from an address: TvOut keeps it */
+    interface Moved { void moved(String id, String host); }
+    Moved onMove;
+
     TvBrands(Context c, SharedPreferences p) { ctx = c.getApplicationContext(); prefs = p; }
 
     static String brand(String kind) { return "roku".equals(kind) ? "Roku" : "samsung".equals(kind) ? "Samsung" : "lg".equals(kind) ? "LG" : "Google TV"; }
@@ -111,10 +115,8 @@ class TvBrands {
         final String loc = header(r, "LOCATION");
         new Thread(() -> { String n = nameOf(t, loc); if (n != null && !n.trim().isEmpty()) t.name = n.trim(); }).start();
         /* the paired TV moved to a new address: follow it */
-        if (kind.equals(prefs.getString("tvKind", "")) && sameTv(t)) prefs.edit().putString("tvHost", ip).apply();
+        if (onMove != null) onMove.moved(id, ip);
     }
-
-    private boolean sameTv(Tv t) { return t.id.equals(prefs.getString("tvId", "")); }
 
     /* the name the owner gave the TV */
     private static String nameOf(Tv t, String loc) {
@@ -164,8 +166,8 @@ class TvBrands {
 
     /* ---------------- keys ---------------- */
 
-    /** Pause (true) or play on the paired TV of this kind. Off the main thread. */
-    boolean key(String kind, String host, boolean pause) {
+    /** Pause (true) or play on a paired TV of this kind. tok[0] is its token, updated when the TV gives a new one. Off the main thread. */
+    boolean key(String kind, String host, String[] tok, boolean pause) {
         try {
             if ("roku".equals(kind)) {
                 String st = tagAttr(get("http://" + host + ":8060/query/media-player"), "player", "state");
@@ -175,12 +177,11 @@ class TvBrands {
                 return true;
             }
             if ("samsung".equals(kind)) {
-                String tok = prefs.getString("tvToken", "");
-                String t2 = samsungKey(host, tok, pause ? "KEY_PAUSE" : "KEY_PLAY");
-                if (t2 != null && !t2.equals(tok)) prefs.edit().putString("tvToken", t2).apply();
+                String t2 = samsungKey(host, tok[0], pause ? "KEY_PAUSE" : "KEY_PLAY");
+                if (t2 != null) tok[0] = t2;
                 return t2 != null;
             }
-            if ("lg".equals(kind)) return lgPress(host, prefs.getString("tvToken", ""), pause ? "pause" : "play");
+            if ("lg".equals(kind)) return lgPress(host, tok[0], pause ? "pause" : "play");
         } catch (Exception e) { Log.w(TAG, kind + " key: " + e); }
         return false;
     }

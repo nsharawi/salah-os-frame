@@ -78,6 +78,20 @@ public class HostControl {
     private volatile android.net.wifi.WifiManager.LocalOnlyHotspotReservation lohs;
     private volatile boolean lohsWanted = false;
     boolean onLohs() { return lohs != null; }
+    /* Whether a phone has joined the iPhone hotspot: the radio has a neighbour on that interface
+       (only hotspot guests there, since the frame's own Wi-Fi is down while it runs). Read at most every 2 s. */
+    private volatile long lohsSeenAt = 0; private volatile int lohsSeen = 0;
+    int lohsClients() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lohsSeenAt < 2000) return lohsSeen;
+        lohsSeenAt = now;
+        int n = 0;
+        try {
+            String r = outShell("ip neigh show dev " + (apIface == null || apIface.isEmpty() ? "wlan0" : apIface) + " 2>/dev/null");
+            if (r != null) for (String l : r.split("\n")) if (l.contains("lladdr") && !l.contains("FAILED")) n++;
+        } catch (Throwable ignored) { }
+        return lohsSeen = n;
+    }
     private volatile String preScan = "";
     /** True while the access point is running without encryption. */
     private volatile boolean apOpen = false;
@@ -1190,6 +1204,7 @@ public class HostControl {
             o.put("open", apOpen);
             o.put("code", apCode);
             o.put("lohs", onLohs());
+            o.put("joined", onLohs() && lohsClients() > 0);
             /* What the frame's own screen follows: somebody has joined, and then somebody has
                the page open. One at a time, in the order they happen. */
             o.put("client", dhcp != null && dhcp.served());

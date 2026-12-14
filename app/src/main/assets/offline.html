@@ -112,12 +112,9 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
 .qhd{display:flex;align-items:center;gap:8px;font:500 24px/36px "Cairo",system-ui,sans-serif;color:var(--on)}
 .qhd svg{width:32px;height:32px;fill:var(--p)}
 .alt:active{background:var(--row)}
-.lq{display:flex;gap:32px;justify-content:center;align-items:flex-start}
-.lq .qr{width:220px;height:220px}
-.lq .qrcard{padding:24px}
-.lqi{display:flex;flex-direction:column;align-items:center;gap:16px;width:280px}
-.lqi .qcap{color:var(--on)}
-.lqi .num{margin:0}
+.lstep{font-size:24px;line-height:36px;font-weight:500;color:var(--p)}
+.lcap{color:var(--on);font-weight:500}
+#lnote{max-width:560px}
 .qcap{font-size:24px;line-height:32px;color:var(--dim);text-align:center}
 /* Plain, on one line, in two groups of three. The frame's job here is only to be read from
    across the room; the boxes belong on the phone, where the figures are actually put somewhere.
@@ -397,11 +394,11 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     </div>
     <!-- iPhone (no Web Bluetooth): the device's own secured Wi-Fi as a code the Camera joins, then the setup page (Dean, 14 Dec 2026) -->
     <div class="codebox" id="lbox" hidden>
-      <div class="lq">
-        <div class="lqi"><span class="num">1</span><div class="qrcard"><div class="qr" id="lqr1"></div></div><div class="qcap" id="lc1"></div></div>
-        <div class="lqi"><span class="num">2</span><div class="qrcard"><div class="qr" id="lqr2"></div></div><div class="qcap" id="lc2"></div></div>
-      </div>
+      <div class="lstep" id="lstep"></div>
+      <div class="qrcard"><div class="qr" id="lqr"></div></div>
+      <div class="qcap lcap" id="lcap"></div>
       <p class="qcap" id="lnote"></p>
+      <button class="btn ghost" id="lnext" type="button"></button>
     </div>
     <div class="codebox" id="cbox" hidden>
       <div class="qrcard" id="cqrc" hidden><div class="qr" id="cqr"></div></div>
@@ -472,7 +469,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     'Opens automatically on iPhone, or tap the Wi-Fi notification on Android': 'تفتح تلقائيًا على iPhone، أو اضغط على إشعار Wi-Fi على Android',
     'Waiting for your phone': 'بانتظار هاتفك',
     'Choose Wi-Fi on this device': 'اختر الواي فاي على هذا الجهاز',
-    'iPhone': 'iPhone', 'Join with the camera': 'الانضمام بالكاميرا', 'On this device': 'على هذا الجهاز', 'Choose Wi-Fi here': 'اختيار Wi-Fi هنا', 'Android phone': 'هاتف Android', 'Other ways to set up': 'طرق أخرى للإعداد',
+    'iPhone': 'iPhone', 'Join with the camera': 'الانضمام بالكاميرا', 'Continue on this screen': 'المتابعة على هذه الشاشة', 'Choose Wi-Fi and enter the password here': 'اختيار شبكة Wi-Fi وإدخال كلمة المرور هنا', 'Step 1 of 2': 'الخطوة 1 من 2', 'Step 2 of 2': 'الخطوة 2 من 2', 'Scan to join this device’s Wi-Fi': 'امسح الرمز للانضمام إلى شبكة Wi-Fi لهذا الجهاز', 'Scan to open the setup page': 'امسح الرمز لفتح صفحة الإعداد', 'When your iPhone asks, tap Join.': 'عندما يطلب جهاز iPhone ذلك، يُرجى النقر على انضمام.', 'Please open the Camera app on your iPhone and point it at the code.': 'يُرجى فتح تطبيق الكاميرا في جهاز iPhone وتوجيهه نحو الرمز.', 'Show the Wi-Fi code again': 'عرض رمز Wi-Fi مرة أخرى', 'Next': 'التالي', 'Android phone': 'هاتف Android', 'Other ways to set up': 'طرق أخرى للإعداد',
     'Set up with your iPhone': 'الإعداد من جهاز iPhone',
     'Please use the Camera app on your iPhone to scan each code in turn.': 'يُرجى استخدام تطبيق الكاميرا في جهاز iPhone لمسح كل رمز بالترتيب.',
     'Join this device’s Wi-Fi': 'انضم إلى شبكة Wi-Fi لهذا الجهاز',
@@ -687,13 +684,13 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
   }
   /* iPhone: Bluetooth steps aside and the device raises its own secured Wi-Fi (Android's Local-only hotspot). */
   function iphoneSetup() {
-    clearInterval(TICK); TICK = 0; FROMHOT = false; IPH = true;
+    clearInterval(TICK); TICK = 0; FROMHOT = false; IPH = true; LST = 1; LHOLD = false;
     try { if (F.bleEnd) F.bleEnd(); } catch (e) { }
     stage('Just a moment', t('Getting everything ready.'), false);
     try { F.hotBegin(); } catch (e) { }
     TICK = setInterval(tick, 1000);
   }
-  var IPH = false;
+  var IPH = false, LST = 1, LHOLD = false;
   /* Setup starts from the frame's own hotspot: the phone does the typing. */
   function phoneSetup() {
     /* No hotspot on a frame that has Bluetooth and runs its own Wi-Fi (Dean, 14 Dec 2026): the hotspot was open (no password)
@@ -1040,7 +1037,7 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
     id('hp').textContent = t('Prayer times, adhan and iqamah, at home. Scan the code with your phone to set it up.');
     id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = false; id('lbox').hidden = true;
     id('hwifi').hidden = true; id('hover').hidden = true; id('hb').hidden = true;
-    var bw = id('bwifi'); bw.querySelector('.t1').textContent = t('On this device'); bw.querySelector('.t2').textContent = t('Choose Wi-Fi here'); bw.onclick = ownList; bw.hidden = !OWNED; id('bor').textContent = t('Other ways to set up'); id('bor').hidden = !OWNED;
+    var bw = id('bwifi'); bw.querySelector('.t1').textContent = t('Continue on this screen'); bw.querySelector('.t2').textContent = t('Choose Wi-Fi and enter the password here'); bw.onclick = ownList; bw.hidden = !OWNED; id('bor').textContent = t('Other ways to set up'); id('bor').hidden = !OWNED;
     /* an iPhone can't use Bluetooth from a web page: it joins the device's own secured Wi-Fi instead (Dean, 14 Dec 2026) */
     var ho = id('biph'); ho.querySelector('.t1').textContent = t('iPhone'); ho.querySelector('.t2').textContent = t('Join with the camera'); id('bqh').querySelector('span').textContent = t('Android phone'); id('bqh').hidden = ho.hidden; ho.onclick = iphoneSetup; ho.hidden = !(F && F.hotBegin);
     if (!ho.hidden) { id('bor').textContent = t('Other ways to set up'); id('bor').hidden = false; }
@@ -1094,13 +1091,18 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
 
     if (d.phase === 'ready' && d.ssid && d.lohs) {
       var wq = 'WIFI:T:WPA;S:' + qesc(d.ssid) + ';P:' + qesc(d.pass || '') + ';;';
-      if (id('lqr1').getAttribute('data-u') !== wq && window.SalahQR) { id('lqr1').innerHTML = SalahQR.svg(wq); id('lqr1').setAttribute('data-u', wq); }
-      if (id('lqr2').getAttribute('data-u') !== d.url && window.SalahQR) { id('lqr2').innerHTML = SalahQR.svg(d.url); id('lqr2').setAttribute('data-u', d.url); }
+      /* One code at a time (Dean, 14 Dec 2026): the Wi-Fi code, then, once the iPhone has joined (or Next), the page's. */
+      if (LST === 1 && (d.joined || d.asked) && !LHOLD) LST = 2;
+      if (!d.joined) LHOLD = false;
+      var lu = LST === 1 ? wq : d.url;
+      if (id('lqr').getAttribute('data-u') !== lu && window.SalahQR) { id('lqr').innerHTML = SalahQR.svg(lu); id('lqr').setAttribute('data-u', lu); }
       id('hh').textContent = t('Set up with your iPhone');
-      id('hp').textContent = t('Please use the Camera app on your iPhone to scan each code in turn.');
-      id('lc1').textContent = t('Join this device’s Wi-Fi');
-      id('lc2').textContent = t('Open the setup page');
-      id('lnote').textContent = d.asked ? t('Please continue on your iPhone.') : t('If your iPhone says the network has no internet connection, please stay connected. This is expected.');
+      id('hp').textContent = t('Please open the Camera app on your iPhone and point it at the code.');
+      id('lstep').textContent = t(LST === 1 ? 'Step 1 of 2' : 'Step 2 of 2');
+      id('lcap').textContent = t(LST === 1 ? 'Scan to join this device’s Wi-Fi' : 'Scan to open the setup page');
+      id('lnote').textContent = LST === 1 ? t('When your iPhone asks, tap Join.') : d.asked ? t('Please continue on your iPhone.') : t('If your iPhone says the network has no internet connection, please stay connected. This is expected.');
+      var ln = id('lnext'); ln.textContent = t(LST === 1 ? 'Next' : 'Show the Wi-Fi code again');
+      ln.onclick = function () { if (LST === 1) LST = 2; else { LST = 1; LHOLD = true; } tick(); };
       id('hsteps').hidden = true; id('cbox').hidden = true; id('bbox').hidden = true; id('lbox').hidden = false; id('biph').hidden = id('bwifi').hidden = id('bor').hidden = true;
       id('hwifi').hidden = true; id('hover').hidden = true; id('hb').hidden = false;
       id('hb').onclick = function () { try { F.netEnd(); } catch (e) { } IPH = false; id('lbox').hidden = true; setTimeout(function () { if (!bleFirst()) phoneSetup(); }, 1500); };

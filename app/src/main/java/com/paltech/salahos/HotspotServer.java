@@ -484,7 +484,7 @@ final class HotspotServer {
             String r = FrameWifi.connect(act, ssid, sec, pass);
             boolean ok = r.contains("Wifi is connected to \"" + ssid + "\"");
             host.note("lohs join", ok ? "joined " + ssid : "did not join: " + r);
-            if (ok) { state = "connected"; act.onHotspotJoined(); }
+            if (ok) { state = "connected"; act.onHotspotJoined(false); }
             else { state = "failed"; stateNote = "wrong password, or the network refused us"; host.relohs(); }
             return;
         }

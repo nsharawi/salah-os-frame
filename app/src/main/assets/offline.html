@@ -330,7 +330,36 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
 #wait .wave path{animation:wv 1500ms cubic-bezier(.2,0,0,1) infinite}
 #wait .wave .w2{animation-delay:250ms}#wait .wave .w3{animation-delay:500ms}
 /* Phone: waiting on the person, so it breathes gently (standard easing, extra long 4 = 1000 ms each way) */
-#wait #mph svg{animation:breathe 2000ms cubic-bezier(.2,0,0,1) 400ms infinite}
+/* Phone: a line sketch of someone picking a network, then typing the password (Dean, 14 Dec 2026). 168 x 272 (168 x phi),
+   8 px lines in the primary colour, round ends; one 6 s loop, M3 standard easing; opacity and transform only. */
+#wait #mph{width:168px !important;height:272px !important;margin-top:-52px;animation:symin 400ms var(--emd) both}
+.sk .ln{fill:none;stroke:var(--p);stroke-width:8;stroke-linecap:round;stroke-linejoin:round}
+.sk .hi,.sk .go{fill:var(--p);opacity:0}
+.sk .dot{fill:var(--p);opacity:0}
+.sk .tap{fill:var(--p);opacity:0}
+.sk *{animation-duration:6000ms;animation-iteration-count:infinite;animation-timing-function:cubic-bezier(.2,0,0,1);transform-box:fill-box;transform-origin:center}
+.sk .ska{animation-name:ska}.sk .skb{animation-name:skb;opacity:0}
+.sk .hi{animation-name:skhi}.sk .go{animation-name:skgo}
+.sk .d1{animation-name:skd1}.sk .d2{animation-name:skd2}.sk .d3{animation-name:skd3}.sk .d4{animation-name:skd4}
+.sk .tap{transform-box:view-box;transform-origin:0 0;animation-name:sktap}
+@keyframes ska{0%,42%{opacity:1}48%,100%{opacity:0}}
+@keyframes skb{0%,46%{opacity:0}52%,94%{opacity:1}100%{opacity:0}}
+@keyframes skhi{0%,24%{opacity:0}30%,42%{opacity:.16}48%,100%{opacity:0}}
+@keyframes skd1{0%,56%{opacity:0}58%,94%{opacity:1}100%{opacity:0}}
+@keyframes skd2{0%,61%{opacity:0}63%,94%{opacity:1}100%{opacity:0}}
+@keyframes skd3{0%,66%{opacity:0}68%,94%{opacity:1}100%{opacity:0}}
+@keyframes skd4{0%,71%{opacity:0}73%,94%{opacity:1}100%{opacity:0}}
+@keyframes skgo{0%,82%{opacity:0}86%,94%{opacity:.35}100%{opacity:0}}
+@keyframes sktap{0%{opacity:0;transform:translate(120px,250px) scale(1)}
+  10%{opacity:.35;transform:translate(120px,230px) scale(1)}
+  24%{opacity:.35;transform:translate(96px,116px) scale(1)}
+  28%{opacity:.6;transform:translate(96px,116px) scale(.7)}
+  34%{opacity:0;transform:translate(96px,116px) scale(1.4)}
+  70%{opacity:0;transform:translate(110px,230px) scale(1)}
+  76%{opacity:.35;transform:translate(110px,230px) scale(1)}
+  82%{opacity:.35;transform:translate(84px,184px) scale(1)}
+  85%{opacity:.6;transform:translate(84px,184px) scale(.7)}
+  90%,100%{opacity:0;transform:translate(84px,184px) scale(1.4)}}
 @keyframes symin{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
 @keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(.92)}}
 @media (prefers-reduced-motion:reduce){#wait .wzi *{animation:none !important}}
@@ -381,7 +410,20 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
   </div>
   <div class="wzr"><div class="wzi" style="display:flex;justify-content:center">
     <svg class="spin" id="spin" viewBox="-24 -24 48 48" role="progressbar" aria-label="Working"><path id="spinp"/></svg>
-    <div class="msym" id="mph" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M280-40q-33 0-56.5-23.5T200-120v-720q0-33 23.5-56.5T280-920h400q33 0 56.5 23.5T760-840v720q0 33-23.5 56.5T680-40H280Zm0-120v40h400v-40H280Zm0-80h400v-480H280v480Zm0-560h400v-40H280v40Zm0 0v-40 40Zm0 640v40-40Z"/></svg></div>
+    <svg class="sk" id="mph" style="display:none" viewBox="0 0 168 272" aria-hidden="true">
+      <rect class="ln" x="20" y="8" width="128" height="256" rx="24"/>
+      <g class="ska">
+        <rect class="hi" x="40" y="96" width="88" height="40" rx="20"/>
+        <path class="ln" d="M52 76h64M52 116h64M52 156h64"/>
+      </g>
+      <g class="skb">
+        <rect class="ln" x="40" y="88" width="88" height="40" rx="20"/>
+        <circle class="dot d1" cx="62" cy="108" r="5"/><circle class="dot d2" cx="78" cy="108" r="5"/><circle class="dot d3" cx="94" cy="108" r="5"/><circle class="dot d4" cx="110" cy="108" r="5"/>
+        <rect class="go" x="52" y="168" width="64" height="32" rx="16"/>
+        <rect class="ln" x="52" y="168" width="64" height="32" rx="16"/>
+      </g>
+      <circle class="tap" cx="0" cy="0" r="14"/>
+    </svg>
     <svg class="tick" id="tick" viewBox="0 0 48 48" style="display:none" aria-hidden="true"><circle cx="24" cy="24" r="20"/><path d="M15.5 24.5l6 6L32.5 19"/></svg>
     <svg class="wave" id="wave" viewBox="0 0 48 48" style="display:none" role="progressbar" aria-label="Connecting"><path class="w3" d="M8 20a22 22 0 0 1 32 0"/><path class="w2" d="M13.5 25.5a14 14 0 0 1 21 0"/><path class="w1" d="M19 31a6.5 6.5 0 0 1 10 0"/><circle cx="24" cy="36" r="2.4"/></svg>
     <div class="msym err" id="errc" style="display:none" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M503.5-289.48q9.5-9.48 9.5-23.5t-9.48-23.52q-9.48-9.5-23.5-9.5t-23.52 9.48q-9.5 9.48-9.5 23.5t9.48 23.52q9.48 9.5 23.5 9.5t23.52-9.48ZM453-433h60v-253h-60v253Zm27.27 353q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z"/></svg></div>

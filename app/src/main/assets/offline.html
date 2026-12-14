@@ -445,6 +445,12 @@ h1{margin:0 0 16px;font-size:45px;line-height:52px;font-weight:400;letter-spacin
     'That didn’t connect. Try again from your phone.': 'لم يتم الاتصال. حاول مرة أخرى من هاتفك.'
   };
   var F = window.SalahFrame, lang = '', chosen = 'en', shown = '', shownCode = '';
+  /* The Salah OS keyboard (frame app 1.0.253+): the Wi-Fi password opens the letters with a number row, its action key
+     reads Connect (Dean, Dec 2026). */
+  document.addEventListener('focusin', function (e) {
+    var el = e.target; if (!el || el.tagName !== 'INPUT' || !F || !F.kbMode) return;
+    try { F.kbMode(el.type === 'password' || el.id === 'pin' ? 'password' : '', el.id === 'pin' ? t('Connect') : '', matchMedia('(prefers-color-scheme: dark)').matches ? 1 : 0); } catch (x) { }
+  }, true);
   var OWNED = false, TICK = 0, FROMHOT = false, BLE = false, MATCHED = 0, CHIMED = {}, JOINED = false;   /* phone setup: set before the first screen can call begin() */
   /* Up here because a frame that already knows its language goes straight to the list, before
      the rest of this file has been read. */

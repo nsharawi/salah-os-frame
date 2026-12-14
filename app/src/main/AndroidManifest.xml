@@ -29,6 +29,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Granted where the image installs the app as a privileged app: turns the Salah OS keyboard on as the device's keyboard.
+         Elsewhere the device owner sets it as the default (HostControl.keyboard). -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
     <application
         android:allowBackup="false"
@@ -72,6 +75,18 @@
                 <action android:name="android.service.wallpaper.WallpaperService" />
             </intent-filter>
             <meta-data android:name="android.service.wallpaper" android:resource="@xml/boot_wallpaper" />
+        </service>
+
+        <!-- The Salah OS keyboard (SalahKeyboard): the device's own keyboard, made its keyboard by the app (HostControl.keyboard). -->
+        <service
+            android:name=".SalahKeyboard"
+            android:exported="true"
+            android:label="Salah OS keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
         </service>
 
         <!-- What lets Salah OS be this frame's device owner: the standing that allows one app to

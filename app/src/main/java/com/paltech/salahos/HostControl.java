@@ -120,6 +120,7 @@ public class HostControl {
 
     /** Re-apply the saved brightness and volume (called at start). */
     void applySaved() {
+        keyboard();
         int b = prefs.getInt("brightness", -1);
         if (b >= 0) applyBrightness(b);
         int v = prefs.getInt("volume", -1);
@@ -978,6 +979,57 @@ public class HostControl {
 
     @JavascriptInterface
     public String getLang() { return lang(); }
+
+    /** The Salah OS keyboard: the page names the layout ("hex", "digits", "password", "en", "ar" or "" for the field's
+        own type) and the action key's word when a field takes focus; dark is 1, 0, or -1 to follow the system. */
+    @JavascriptInterface
+    public void kbMode(String mode, String label, int dark) {
+        if (!local && !trusted) return;
+        SalahKeyboard.want(mode, label, dark);
+    }
+
+    /** True once the Salah OS keyboard is the device's keyboard, so the page can drop its own key pads. */
+    @JavascriptInterface
+    public boolean kbOn() {
+        try {
+            String cur = android.provider.Settings.Secure.getString(act.getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+            return kbId().equals(cur);
+        } catch (Throwable t) { return false; }
+    }
+
+    private String kbId() { return new ComponentName(act, SalahKeyboard.class).flattenToShortString(); }
+
+    /** Makes the Salah OS keyboard the device's keyboard (at every start; nothing happens when it already is):
+        directly where the app may write secure settings (a privileged install), else as the device owner, which
+        may set the default keyboard; the local control channel's "ime" command is the last way. */
+    void keyboard() {
+        new Thread(new Runnable() { @Override public void run() {
+            String id = kbId();
+            android.content.ContentResolver cr = act.getContentResolver();
+            try {
+                if (id.equals(android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD))) return;
+            } catch (Throwable ignored) { }
+            try {
+                String en = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_INPUT_METHODS);
+                if (en == null || !(":" + en + ":").contains(":" + id + ":"))
+                    android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_INPUT_METHODS, en == null || en.isEmpty() ? id : en + ":" + id);
+                android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, id);
+                Log.i(TAG, "keyboard: set directly");
+                return;
+            } catch (Throwable t) { Log.i(TAG, "keyboard: no secure settings (" + t.getClass().getSimpleName() + ")"); }
+            try {
+                DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                if (dpm != null && dpm.isDeviceOwnerApp(act.getPackageName())) {
+                    dpm.setSecureSetting(new ComponentName(act, Admin.class), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, id);
+                    Log.i(TAG, "keyboard: set by the device owner");
+                }
+            } catch (Throwable t) { Log.i(TAG, "keyboard: device owner refused (" + t.getMessage() + ")"); }
+            try {
+                if (id.equals(android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD))) return;
+                Log.i(TAG, "keyboard: " + outShell("ime enable " + id + " && ime set " + id));
+            } catch (Throwable ignored) { }
+        } }).start();
+    }
 
     /**
      * Whether this frame has put itself on a network - the phone handed it one, or the wizard's

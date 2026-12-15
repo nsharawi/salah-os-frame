@@ -53,8 +53,8 @@ public class HostControl {
      */
     volatile boolean local;
 
-    /** Play on a Google Home / Nest speaker (see CastOut). */
-    final CastOut cast;
+    /** Play on a Wi-Fi speaker: Google Cast, Sonos / DLNA or AirPlay (see Speakers). */
+    final Speakers cast;
     /** Play on a Bluetooth speaker (see BtOut; classic Bluetooth frames only). */
     final BtOut bt;
     /** Pause a Google TV / Android TV while the adhan or adhkar plays (see TvOut). */
@@ -75,6 +75,26 @@ public class HostControl {
     private volatile String apPass = "";
     private volatile String apUrl = "";
     private volatile String apIface = "";
+    /* The iPhone path (Dean, 14 Dec 2026): Android's own Local-only hotspot, which an app may start (WPA2, a name and password
+       Android picks), where the shell's start-softap is refused (the MWE: MAINLINE_NETWORK_STACK). Android runs its address,
+       DHCP and DNS; the frame serves the setup page on it. */
+    private volatile android.net.wifi.WifiManager.LocalOnlyHotspotReservation lohs;
+    private volatile boolean lohsWanted = false;
+    boolean onLohs() { return lohs != null; }
+    /* Whether a phone has joined the iPhone hotspot: the radio has a neighbour on that interface
+       (only hotspot guests there, since the frame's own Wi-Fi is down while it runs). Read at most every 2 s. */
+    private volatile long lohsSeenAt = 0; private volatile int lohsSeen = 0;
+    int lohsClients() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lohsSeenAt < 2000) return lohsSeen;
+        lohsSeenAt = now;
+        int n = 0;
+        try {
+            String r = outShell("ip neigh show dev " + (apIface == null || apIface.isEmpty() ? "wlan0" : apIface) + " 2>/dev/null");
+            if (r != null) for (String l : r.split("\n")) if (l.contains("lladdr") && !l.contains("FAILED")) n++;
+        } catch (Throwable ignored) { }
+        return lohsSeen = n;
+    }
     private volatile String preScan = "";
     /** True while the access point is running without encryption. */
     private volatile boolean apOpen = false;
@@ -113,11 +133,10 @@ public class HostControl {
         priv = new File(a.getFilesDir(), "adbkey");
         pub = new File(a.getFilesDir(), "adbkey.pub");
         quran = new QuranStore(a);
-        cast = new CastOut(a, prefs);
+        cast = new Speakers(a, prefs);
         remote = new RemoteServer(a, this, prefs);
         bt = new BtOut(a, prefs);
         tv = new TvOut(a, prefs);
-        if (!prefs.getString("castId", "").isEmpty()) cast.scan();   /* a speaker is picked: keep it found */
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
         } catch (Throwable ignored) { }
@@ -125,6 +144,7 @@ public class HostControl {
 
     /** Re-apply the saved brightness and volume (called at start). */
     void applySaved() {
+        keyboard();
         int b = prefs.getInt("brightness", -1);
         if (b >= 0) applyBrightness(b);
         int v = prefs.getInt("volume", -1);
@@ -189,6 +209,10 @@ public class HostControl {
         int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * pct / 100f), 0);
     }
+
+    /** For autoplay.js: a tap the page never sees, so the WebView lets the next play() through (MainActivity.soundGesture). */
+    @JavascriptInterface
+    public void soundGesture() { act.soundGesture(); }
 
     @JavascriptInterface
     public String state() {
@@ -359,13 +383,13 @@ public class HostControl {
         return "{\"wifi\":" + wifiOn + ",\"on\":" + joined + ",\"net\":" + net + "}";
     }
 
-    /* ---- Play on (Cast speakers; js/cast.js). The page asks; CastOut does the talking. ---- */
+    /* ---- Play on (Wi-Fi speakers; js/cast.js). The page asks; Speakers sends it to CastOut, UpnpOut or RaopOut. ---- */
 
     /** Starts looking for speakers on the Wi-Fi (keeps looking while the app runs). */
     @JavascriptInterface
     public void castScan() { if (trusted) cast.scan(); }
 
-    /** The speakers found: JSON [{id, name, model, group}]. */
+    /** The speakers found: JSON [{id, name, model, kind: cast|sonos|dlna|airplay, group}]. */
     @JavascriptInterface
     public String castList() { return trusted ? cast.list() : "[]"; }
 
@@ -446,7 +470,7 @@ public class HostControl {
     @JavascriptInterface
     public void tvScan() { if (trusted) tv.scan(); }
 
-    /** {scanning, found: [{id, name}], tv: {id, name} | null, pair: idle|busy|code|ok|bad|fail, who} */
+    /** {scanning, found: [{id, name, brand}], tvs: [{id, name, brand, on}], tv: the first | null, pair: idle|busy|code|allow|ok|bad|fail, who} */
     @JavascriptInterface
     public String tvList() { return trusted ? tv.list() : "{}"; }
 
@@ -462,11 +486,19 @@ public class HostControl {
     @JavascriptInterface
     public void tvCancel() { if (trusted) tv.cancelPair(); }
 
-    /** Forgets the paired TV. */
+    /** Forgets every paired TV. */
     @JavascriptInterface
     public void tvForget() { if (trusted) tv.forget(); }
 
-    /** One press on the paired TV: "pause" or "play". */
+    /** Forgets one paired TV. */
+    @JavascriptInterface
+    public void tvForget(String id) { if (trusted && id != null) tv.forget(id); }
+
+    /** Switches one paired TV on (it pauses with the others) or off. */
+    @JavascriptInterface
+    public void tvOn(String id, boolean on) { if (trusted && id != null) tv.turn(id, on); }
+
+    /** One press on every paired TV that is on: "pause" or "play". */
     @JavascriptInterface
     public void tvKey(final String k) {
         if (!trusted) return;
@@ -615,7 +647,7 @@ public class HostControl {
                         else if ("scan".equals(op)) wifiOut = FrameWifi.scan(act);
                         else if ("connect".equals(op)) wifiOut = FrameWifi.connect(act, ssid, sec, pass);
                         /* Settings › System › Reset options › Reset Wi-Fi: every saved network, forgotten */
-                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); wifiOut = "forgot all"; }
+                        else if ("forgetall".equals(op)) { FrameWifi.forgetAll(act); prefs.edit().putBoolean("net_done", false).apply(); wifiOut = "forgot all"; }   /* no network now: setup (Bluetooth with the phone too) opens again */
                         else wifiOut = FrameWifi.forget(act, ssid);
                         if ("connect".equals(op) && wifiOut.toLowerCase().contains("connected to")) markNetDone();
                     } catch (Throwable t) {
@@ -942,6 +974,10 @@ public class HostControl {
     @JavascriptInterface
     public String versionName() { return localName(); }
 
+    /** The web test build this test copy opens ("" on a real frame, which opens the live site). */
+    @JavascriptInterface
+    public String webBuild() { return BuildConfig.WEB; }
+
     /** A small JPEG of what the display shows right now, base64, for the Frames list in the admin console.
      *  It draws the app's own view, so it needs no screen-capture permission and never sees other apps.
      *  Empty when it cannot be made. Called from the page's check-in, about once an hour. */
@@ -1052,6 +1088,57 @@ public class HostControl {
     @JavascriptInterface
     public String getLang() { return lang(); }
 
+    /** The Salah OS keyboard: the page names the layout ("hex", "digits", "password", "en", "ar" or "" for the field's
+        own type) and the action key's word when a field takes focus; dark is 1, 0, or -1 to follow the system. */
+    @JavascriptInterface
+    public void kbMode(String mode, String label, int dark) {
+        if (!local && !trusted) return;
+        SalahKeyboard.want(mode, label, dark);
+    }
+
+    /** True once the Salah OS keyboard is the device's keyboard, so the page can drop its own key pads. */
+    @JavascriptInterface
+    public boolean kbOn() {
+        try {
+            String cur = android.provider.Settings.Secure.getString(act.getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+            return kbId().equals(cur);
+        } catch (Throwable t) { return false; }
+    }
+
+    private String kbId() { return new ComponentName(act, SalahKeyboard.class).flattenToShortString(); }
+
+    /** Makes the Salah OS keyboard the device's keyboard (at every start; nothing happens when it already is):
+        directly where the app may write secure settings (a privileged install), else as the device owner, which
+        may set the default keyboard; the local control channel's "ime" command is the last way. */
+    void keyboard() {
+        new Thread(new Runnable() { @Override public void run() {
+            String id = kbId();
+            android.content.ContentResolver cr = act.getContentResolver();
+            try {
+                if (id.equals(android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD))) return;
+            } catch (Throwable ignored) { }
+            try {
+                String en = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_INPUT_METHODS);
+                if (en == null || !(":" + en + ":").contains(":" + id + ":"))
+                    android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_INPUT_METHODS, en == null || en.isEmpty() ? id : en + ":" + id);
+                android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, id);
+                Log.i(TAG, "keyboard: set directly");
+                return;
+            } catch (Throwable t) { Log.i(TAG, "keyboard: no secure settings (" + t.getClass().getSimpleName() + ")"); }
+            try {
+                DevicePolicyManager dpm = (DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                if (dpm != null && dpm.isDeviceOwnerApp(act.getPackageName())) {
+                    dpm.setSecureSetting(new ComponentName(act, Admin.class), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, id);
+                    Log.i(TAG, "keyboard: set by the device owner");
+                }
+            } catch (Throwable t) { Log.i(TAG, "keyboard: device owner refused (" + t.getMessage() + ")"); }
+            try {
+                if (id.equals(android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD))) return;
+                Log.i(TAG, "keyboard: " + outShell("ime enable " + id + " && ime set " + id));
+            } catch (Throwable ignored) { }
+        } }).start();
+    }
+
     /**
      * Whether this frame has put itself on a network - the phone handed it one, or the wizard's
      * own Wi-Fi page did. The site is told, so that its wizard drops the Wi-Fi step rather than
@@ -1101,8 +1188,16 @@ public class HostControl {
      * must not stall is the screen.
      */
     @JavascriptInterface
-    public void netBegin() {
+    public void netBegin() { netBegin(false); }
+
+    /** The setup hotspot for an iPhone (no Web Bluetooth there): always secured, its Wi-Fi code shown as a QR. */
+    @JavascriptInterface
+    public void hotBegin() { netBegin(true); }
+
+    private void netBegin(boolean iphone) {
+        Log.i(TAG, "netBegin iphone=" + iphone + " local=" + local + " phase=" + netPhase);
         if (!local) return;
+        lohsWanted = iphone || new java.io.File("/data/local/tmp/salah-lohs").exists();
         if ("ready".equals(netPhase) || "working".equals(netPhase)) return;
         netPhase = "working";
         netWhy = "";
@@ -1184,6 +1279,8 @@ public class HostControl {
             o.put("joining", server != null ? server.joining() : "");
             o.put("open", apOpen);
             o.put("code", apCode);
+            o.put("lohs", onLohs());
+            o.put("joined", onLohs() && lohsClients() > 0);
             /* What the frame's own screen follows: somebody has joined, and then somebody has
                the page open. One at a time, in the order they happen. */
             o.put("client", dhcp != null && dhcp.served());
@@ -1199,7 +1296,10 @@ public class HostControl {
     /** Starts advertising "Salah OS Setup" for a phone to hand over the Wi-Fi. For a frame that cannot raise a hotspot (the MWE). */
     @JavascriptInterface
     public void bleBegin() {
-        if (!local || netDone()) return;
+        /* Only a frame that is online already has nothing to set up. The net_done mark alone is not enough: it stays after
+           Reset Wi-Fi or a lost network, and then the page fell to the hotspot, which Android refuses on the MWE (14 Dec 2026). */
+        if (!local || (netDone() && act.hasNetwork())) { Log.i("BleSetup", "not started: online"); return; }
+        Log.i("BleSetup", "starting Bluetooth setup");
         BleSetup.start(act, this, ssid -> act.onBleJoined(ssid));
     }
 
@@ -1221,7 +1321,7 @@ public class HostControl {
     private void bringUpHotspot() {
         try {
             if (!controlReady() && !openChannelForSetup()) {
-                netWhy = "this frame cannot control its own Wi-Fi";
+                netWhy = "this frame cannot control its own Wi-Fi"; Log.w(TAG, "hotspot: " + netWhy);
                 netPhase = "error";
                 return;
             }
@@ -1245,6 +1345,7 @@ public class HostControl {
             /* Usually already done, while the buyer was choosing a language - see netWarm(). */
             if (scanFresh()) Log.i(TAG, "using the list taken while the language was being chosen");
             else lookAround();
+            if (lohsWanted) { bringUpLohs(); return; }
 
             String ssid = frameName();
             String pass = newPassword();
@@ -1345,6 +1446,96 @@ public class HostControl {
             netPhase = "error";
             Log.w(TAG, "hotspot: " + t);
         }
+    }
+
+    private void bringUpLohs() {
+        final android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) act.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final String[] why = { "" };
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        for (int attempt = 0; attempt < 2 && lohs == null; attempt++) {
+            if (attempt == 1) {
+                /* a single-radio board may need its own Wi-Fi off before it can broadcast */
+                note("lohs", "retrying with the frame's Wi-Fi off: " + why[0]);
+                try { wm.setWifiEnabled(false); } catch (Throwable ignored) { }
+                outShell("cmd wifi set-wifi-enabled disabled 2>&1; sleep 2");
+            }
+            final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+            h.post(() -> {
+                try {
+                    wm.startLocalOnlyHotspot(new android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
+                        @Override public void onStarted(android.net.wifi.WifiManager.LocalOnlyHotspotReservation r) { lohs = r; l.countDown(); }
+                        @Override public void onStopped() { Log.w(TAG, "local-only hotspot stopped by Android"); note("lohs", "stopped by Android"); }
+                        @Override public void onFailed(int reason) { why[0] = "failed " + reason; l.countDown(); }
+                    }, h);
+                } catch (Throwable t) { why[0] = t.toString(); l.countDown(); }
+            });
+            try { l.await(25, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            if (lohs == null && why[0].length() == 0) why[0] = "no answer";
+        }
+        if (lohs == null) {
+            netWhy = "the frame would not raise its hotspot (" + why[0] + ")";
+            netPhase = "error";
+            Log.w(TAG, "local-only hotspot: " + why[0]);
+            note("lohs", "refused: " + why[0]);
+            return;
+        }
+        try {
+            String ssid = "", pass = "";
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.net.wifi.SoftApConfiguration c = lohs.getSoftApConfiguration();
+                ssid = c.getSsid() == null ? "" : c.getSsid();
+                pass = c.getPassphrase() == null ? "" : c.getPassphrase();
+            } else {
+                @SuppressWarnings("deprecation") android.net.wifi.WifiConfiguration c = lohs.getWifiConfiguration();
+                if (c != null) { ssid = c.SSID == null ? "" : c.SSID; pass = c.preSharedKey == null ? "" : c.preSharedKey; }
+            }
+            ssid = ssid.replaceAll("^\"|\"$", "");
+            /* Android gives the interface its own address; look for it (not the house Wi-Fi, loopback or dummy) */
+            String ip = "", iface = "";
+            for (int i = 0; i < 20 && ip.length() == 0; i++) {
+                String a = outShell("ip -o -4 addr show 2>/dev/null");
+                for (String line : (a == null ? "" : a).split("\n")) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\d+:\\s+(\\S+)\\s+inet\\s+([0-9.]+)/").matcher(line.trim());
+                    if (!m.find()) continue;
+                    String n = m.group(1);
+                    /* wlan0 too: this board has no AP + client at once, so Android runs the hotspot on wlan0 itself
+                       (bench MWE 1.0.268: 192.168.221.44/24 on wlan0); during setup the frame is on no other network */
+                    if (n.equals("lo") || n.startsWith("dummy") || n.startsWith("rmnet") || n.startsWith("eth")) continue;
+                    if (iface.length() == 0 || !n.equals("wlan0")) { iface = n; ip = m.group(2); }
+                    if (!n.equals("wlan0")) break;
+                }
+                if (ip.length() == 0) try { Thread.sleep(500); } catch (InterruptedException ignored) { }
+            }
+            Log.i(TAG, "local-only hotspot " + ssid + " on " + iface + " " + ip + ": " + outShell("ip -o -4 addr show 2>&1").trim());
+            if (ip.length() == 0) throw new IllegalStateException("no address on the hotspot");
+            if (server == null) server = new HotspotServer(act, this);
+            server.start();
+            apIface = iface;
+            apSsid = ssid;
+            apPass = pass;
+            apOpen = false;
+            apCode = "";      /* WPA2 guards it; the password is shown only on the frame */
+            apUrl = "http://" + ip + (server.port() == 80 ? "" : ":" + server.port()) + "/";
+            netPhase = "ready";
+            note("lohs up", ssid + " on " + iface + " " + apUrl);
+        } catch (Throwable t) {
+            netWhy = t.getClass().getSimpleName() + " " + t.getMessage();
+            netPhase = "error";
+            Log.w(TAG, "local-only hotspot: " + t);
+            lohsDown();
+        }
+    }
+
+    /** After a failed join on the iPhone path: the hotspot comes back (a new name and password), for another go. */
+    void relohs() {
+        new Thread(() -> { lohsWanted = true; netPhase = "working"; bringUpLohs(); }, "salah-relohs").start();
+    }
+
+    void lohsDown() {
+        android.net.wifi.WifiManager.LocalOnlyHotspotReservation r = lohs;
+        lohs = null;
+        if (r != null) try { r.close(); } catch (Throwable ignored) { }
     }
 
     /** The access point's interface name, which the frame prints as mApInstanceIdentifier. */
@@ -1482,6 +1673,13 @@ public class HostControl {
         apSsid = "";
         apPass = "";
         apUrl = "";
+        if (onLohs()) {
+            lohsDown();
+            netPhase = "";
+            apIface = "";
+            outShell("cmd wifi set-wifi-enabled enabled 2>&1");
+            return;
+        }
         if (!"ready".equals(netPhase)) { netPhase = ""; return; }
         netPhase = "";
         try {

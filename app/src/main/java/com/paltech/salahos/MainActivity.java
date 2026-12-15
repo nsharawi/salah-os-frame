@@ -656,6 +656,25 @@ public class MainActivity extends Activity {
         return super.dispatchTouchEvent(e);
     }
 
+    /*
+     * The frame's own power button (Dean, Dec 2026). Android keeps KEYCODE_POWER to itself and opens its own power
+     * dialog on a long press, so the system image maps the button's scan code to POWER_BUTTON instead (a key layout
+     * file in /product/usr/keylayout, flagged WAKE so a press still wakes a dark screen). The app then receives it
+     * like any key: a press opens the Salah OS Power menu (Power off, Restart, Lock), a second press closes it.
+     * Held down, the PMIC still turns the frame off by itself after several seconds, whatever Android does.
+     */
+    static final int POWER_BUTTON = android.view.KeyEvent.KEYCODE_F12;
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (e.getKeyCode() == POWER_BUTTON) {
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && engine != null && techView == null)
+                try { engine.eval("window.PFPowerKey ? PFPowerKey() : 0", null); } catch (Throwable ignored) { }
+            return true;   /* never passed on to the page as F12 */
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     private int tapCount;
     private long tapStart;
 

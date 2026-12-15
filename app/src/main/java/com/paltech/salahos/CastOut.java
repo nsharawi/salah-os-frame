@@ -393,6 +393,7 @@ class CastOut implements SpeakerOut {
         }
 
         boolean midLost; volatile int loadReq = -1, launchReq = -1;
+        volatile boolean wantPause; volatile JSONObject lastCmd, resend; volatile int lastCmdReq = -1; long lastKick; int kicks;
         boolean isOn() { return "playing".equals(st) || "buffering".equals(st); }
 
         /** the link or the app went away in the middle of a sound (a speaker group regrouping, a Wi-Fi blip): carry on
@@ -488,7 +489,9 @@ class CastOut implements SpeakerOut {
                 if (link == null || transport == null || mediaSession < 0) return;
                 if ("PAUSE".equals(type) && !"playing".equals(st) && !"buffering".equals(st)) return;
                 JSONObject j = extra != null ? extra : new JSONObject();
+                if ("PAUSE".equals(type)) wantPause = true; else if ("PLAY".equals(type)) wantPause = false;
                 j.put("type", type).put("requestId", ++req).put("mediaSessionId", mediaSession);
+                lastCmd = j; lastCmdReq = req;
                 link.send(transport, NS_MEDIA, j);
             } catch (Exception e) { Log.w(TAG, type, e); }
         }
@@ -510,7 +513,7 @@ class CastOut implements SpeakerOut {
 
         void load(int t, String u, String title, int vol, double start, String next) {
             if (t != tok || t != CastOut.this.tok) return;   /* a newer sound already asked, or the page stopped it */
-            wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false;
+            wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false; wantPause = false; kicks = 0;
             if (!up()) { Log.w(TAG, "load: the app never came up"); if (t == tok && !retry()) st = "error"; return; }
             try {
                 unmute();
@@ -570,7 +573,7 @@ class CastOut implements SpeakerOut {
                     else if (("ended".equals(st) || "error".equals(st)) && !"playing".equals(rs) && !"buffering".equals(rs) && !"paused".equals(rs)
                              && now - quietSince > SCREEN_GRACE && screen()) { Log.i(TAG, "screen: closing now"); break; }
                     String[] m = link.read();
-                    if (m == null) { if (transport != null && mediaSession >= 0 && "playing".equals(st)) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req).put("mediaSessionId", mediaSession)); continue; }
+                    if (m == null) { if (transport != null && mediaSession >= 0 && "playing".equals(st)) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req)); continue; }
                     JSONObject j; try { j = new JSONObject(m[2]); } catch (Exception e) { continue; }
                     String type = j.optString("type");
                     if (NS_BEAT.equals(m[0]) && "PING".equals(type)) { link.send(m[1], NS_BEAT, new JSONObject().put("type", "PONG")); continue; }
@@ -614,6 +617,7 @@ class CastOut implements SpeakerOut {
                         if (a == null || a.length() == 0) continue;
                         JSONObject s = a.getJSONObject(0);
                         mediaSession = s.optLong("mediaSessionId", mediaSession);
+                        if (resend != null) { JSONObject r = resend; resend = null; r.put("mediaSessionId", mediaSession).put("requestId", ++req); link.send(transport, NS_MEDIA, r); }
                         JSONArray items = s.optJSONArray("items");
                         if (items != null) for (int k = 0; k < items.length(); k++) { JSONObject it = items.getJSONObject(k); JSONObject md = it.optJSONObject("media");
                             if (md != null) itemUrl.put(it.optInt("itemId"), md.optString("contentId")); }
@@ -629,7 +633,13 @@ class CastOut implements SpeakerOut {
                         String ps = s.optString("playerState"), why = s.optString("idleReason");
                         if ("PLAYING".equals(ps)) rs = "playing";
                         else if ("BUFFERING".equals(ps)) { if (!"playing".equals(rs)) rs = "buffering"; }
-                        else if ("PAUSED".equals(ps)) rs = "paused";
+                        else if ("PAUSED".equals(ps)) { rs = "paused";
+                            /* paused by the speaker itself (a group stalling between loads), not by the page: play on */
+                            long nw = System.currentTimeMillis();
+                            if (!wantPause && mediaSession >= 0 && nw - lastKick > 3000 && kicks < 5) { lastKick = nw; kicks++;
+                                Log.i(TAG, "speaker paused by itself: playing on");
+                                link.send(transport, NS_MEDIA, new JSONObject().put("type", "PLAY").put("requestId", ++req).put("mediaSessionId", s.optLong("mediaSessionId", mediaSession))); }
+                        }
                         else if ("IDLE".equals(ps)) { rs = "ERROR".equals(why) ? "error" : why.length() > 0 ? "ended" : rs; if ("ERROR".equals(why)) Log.w(TAG, "speaker: IDLE ERROR " + s.optString("extendedStatus")); }
                         /* only the page's own sound is reported (not a queued next one it hasn't asked for yet) */
                         String ciUrl = itemUrl.get(curItem);
@@ -642,6 +652,13 @@ class CastOut implements SpeakerOut {
                         /* only a refused LOAD or LAUNCH fails the sound: a refused status, queue, seek or rate request
                            (a group answers those now and then) is no reason to drop the speaker */
                         int rq = j.optInt("requestId", -1);
+                        /* a stale media session id (the speaker moved to a new session after a load): fetch the current one,
+                           then send the page's last order again */
+                        if ("INVALID_MEDIA_SESSION_ID".equals(j.optString("reason"))) {
+                            if (rq == lastCmdReq && lastCmd != null) { resend = lastCmd; lastCmd = null; }
+                            link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req));
+                            continue;
+                        }
                         boolean fatal = !"INVALID_REQUEST".equals(type) || rq == loadReq || rq == launchReq;
                         Log.w(TAG, type + " " + j.optString("reason") + " for request " + rq + (fatal ? "" : " (ignored)"));
                         if (fatal) st = "error";

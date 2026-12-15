@@ -367,6 +367,10 @@ class CastOut implements SpeakerOut {
            finished and gone quiet the receiver app may close itself at any moment, so a new sound opens a new link. */
         boolean usable() {
             if (!alive || closed) return false;
+            /* the app is still up on the speaker (it says so when it closes): the next sound reuses it. Opening a new
+               link instead STOPs this one, which can close the app under the new link (a gap, or the sound falls back
+               to the frame), and every relaunch costs a muted start. */
+            if (transport != null) return true;
             String s0 = st, r0 = rs;
             return "connecting".equals(s0) || "playing".equals(s0) || "buffering".equals(s0) || "paused".equals(s0)
                 || "playing".equals(r0) || "buffering".equals(r0) || "paused".equals(r0);

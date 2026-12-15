@@ -44,7 +44,6 @@ h1{font-size:24px;font-weight:400;line-height:32px;margin:0 0 4px}
 .ic{flex:none;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
   stroke-linecap:round;stroke-linejoin:round}
 .wi{color:var(--on-variant)}
-.wi .q{opacity:.3}                      /* the arcs this network is not strong enough to light */
 .wi .d{fill:currentColor;stroke:none}
 .lk{color:var(--on-variant);width:20px;height:20px}
 label{display:block;font-size:14px;line-height:20px;color:var(--on-variant);margin:18px 0 6px}
@@ -84,6 +83,9 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .big .tick svg{width:40px;height:40px;fill:none;stroke:currentColor;stroke-width:2.5;
   stroke-linecap:round;stroke-linejoin:round}
 [hidden]{display:none !important}
+
+/* icons: only Google's Material Symbols (Outlined, 400), filled, never drawn by hand (Dean, Dec 2026) */
+svg.ms, svg.ms path { fill: currentColor !important; stroke: none !important; }
 </style></head><body>
 
 <div id="app"></div>
@@ -201,22 +203,14 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
     });
   }
 
-  /* The phone's own Wi-Fi list draws signal as arcs over a dot, and a closed network as a small
-     outlined padlock. Both are drawn here rather than borrowed: the page carries no icon font,
-     and an emoji padlock is a picture of a lock, not the Material one. */
+  /* Signal and the padlock as on the phone's own Wi-Fi list: Google's Material Symbols paths, copied in
+     (the page carries no icon font), never drawn by hand. */
   function wifi(rssi) {
     var n = rssi > -60 ? 3 : rssi > -72 ? 2 : 1;
-    function arc(i, d) { return '<path class="' + (i <= n ? '' : 'q') + '" d="' + d + '"/>'; }
-    return '<svg class="ic wi" viewBox="0 0 24 24" aria-hidden="true">'
-      + arc(3, 'M2.3 9.1a15.2 15.2 0 0 1 19.4 0')
-      + arc(2, 'M5.7 13a10 10 0 0 1 12.6 0')
-      + arc(1, 'M9.1 16.9a4.8 4.8 0 0 1 5.8 0')
-      + '<circle class="d" cx="12" cy="19.8" r="1.5"/></svg>';
+    return [0, '<svg class="ic wi ms" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-120 0-600q97-93 220-146.5T480-800q137 0 260 53.5T960-600L480-120ZM344-338q29-23 63.5-36t72.5-13q38 0 72.5 13t63.5 36l256-256q-87-68-184.5-107T480-740q-110 0-207.5 39T88-594l256 256Z"/></svg>', '<svg class="ic wi ms" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-120 0-600q97-93 220-146.5T480-800q137 0 260 53.5T960-600L480-120ZM273-409q45-35 96.5-55T480-484q59 0 110.5 20t96.5 55l185-185q-87-68-184.5-107T480-740q-110 0-207.5 39T88-594l185 185Z"/></svg>', '<svg class="ic wi ms" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-120 0-600q98-94 221-147t259-53q136 0 259 53t221 147L480-120ZM130-552q75-60 164-94t186-34q97 0 186 34t164 94l42-42q-85-66-184.5-106T480-740q-108 0-207.5 40T88-594l42 42Z"/></svg>'][n];
   }
   function lock() {
-    return '<svg class="ic lk" viewBox="0 0 24 24" aria-hidden="true">'
-      + '<rect x="4.5" y="10" width="15" height="10.5" rx="2.5"/>'
-      + '<path d="M8.25 10V7.25a3.75 3.75 0 0 1 7.5 0V10"/></svg>';
+    return '<svg class="ic lk ms" viewBox="0 -960 960 960" aria-hidden="true"><path d="M220-80q-24.75 0-42.37-17.63Q160-115.25 160-140v-434q0-24.75 17.63-42.38Q195.25-634 220-634h70v-96q0-78.85 55.61-134.42Q401.21-920 480.11-920q78.89 0 134.39 55.58Q670-808.85 670-730v96h70q24.75 0 42.38 17.62Q800-598.75 800-574v434q0 24.75-17.62 42.37Q764.75-80 740-80H220Zm0-60h520v-434H220v434Zm314.5-162.03Q557-324.06 557-355q0-30-22.67-54.5t-54.5-24.5q-31.83 0-54.33 24.5t-22.5 55q0 30.5 22.67 52.5t54.5 22q31.83 0 54.33-22.03ZM350-634h260v-96q0-54.17-37.88-92.08-37.88-37.92-92-37.92T388-822.08q-38 37.91-38 92.08v96ZM220-140v-434 434Z"/></svg>';
   }
 
   /* Six boxes, with a wider gap in the middle so the two groups read apart. */
@@ -343,8 +337,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
           + (n.sec === 'open' ? '' : lock()) + '</button>';
       });
       h += '<button class="it" data-other="1" type="button">'
-        + '<svg class="ic lk" viewBox="0 0 24 24" aria-hidden="true" style="width:24px;height:24px">'
-        + '<path d="M12 5v14M5 12h14"/></svg>'
+        + '<svg class="ic lk ms" viewBox="0 -960 960 960" aria-hidden="true" style="width:24px;height:24px"><path d="M450-450H200v-60h250v-250h60v250h250v60H510v250h-60v-250Z"/></svg>'
         + '<span class="tx"><span class="t1">' + esc(t('Other network…'))
         + '</span><span class="t2">' + esc(t('Enter the name yourself')) + '</span></span></button></div>'
         + '<div class="row"><button class="btn ghost" id="again" type="button">' + esc(t('Search again')) + '</button></div>';
@@ -375,8 +368,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
          instead: it is on the house network now, and it puts the same setup session on its screen
          as a code to scan. If this page does turn out to reach the internet - opened by hand in a
          real browser, or an iPhone sheet that is not bound - the button appears in its place. */
-      h = '<div class="big"><div class="tick"><svg viewBox="0 0 24 24" aria-hidden="true">'
-        + '<path d="M5 12.5l5 5L19 8"/></svg></div><h1>' + esc(t('Your device is online')) + '</h1>'
+      h = '<div class="big"><div class="tick"><svg class="tk ms" viewBox="0 -960 960 960" aria-hidden="true"><path d="M378-246 154-470l43-43 181 181 384-384 43 43-427 427Z"/></svg></div><h1>' + esc(t('Your device is online')) + '</h1>'
         + '<p class="sub">' + esc(t('Now choose your masjid and how the device looks and sounds.')) + '</p>';
       /* The frame keeps its hotspot up and passes its connection through, so the same page carries on. */
       if (go && netOk) h += '<p class="note">' + esc(t('About 2 minutes. Keep this page open.')) + '</p><div class="row"><a class="btn" href="' + esc(go) + '">'

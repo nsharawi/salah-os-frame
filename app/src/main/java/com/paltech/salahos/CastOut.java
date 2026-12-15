@@ -392,7 +392,7 @@ class CastOut implements SpeakerOut {
             return true;
         }
 
-        boolean midLost;
+        boolean midLost; volatile int loadReq = -1, launchReq = -1;
         boolean isOn() { return "playing".equals(st) || "buffering".equals(st); }
 
         /** the link or the app went away in the middle of a sound (a speaker group regrouping, a Wi-Fi blip): carry on
@@ -418,7 +418,7 @@ class CastOut implements SpeakerOut {
             if (mute) muteMembers();
             if (mute) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
             launchAt = System.currentTimeMillis();
-            link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", ++req).put("appId", APP));
+            link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", launchReq = ++req).put("appId", APP));
         }
 
         /** gives the speaker its sound back (the chime is over by now), at the wanted volume */
@@ -511,7 +511,7 @@ class CastOut implements SpeakerOut {
         void load(int t, String u, String title, int vol, double start, String next) {
             if (t != tok || t != CastOut.this.tok) return;   /* a newer sound already asked, or the page stopped it */
             wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false;
-            if (!up()) { if (t == tok && !retry()) st = "error"; return; }
+            if (!up()) { Log.w(TAG, "load: the app never came up"); if (t == tok && !retry()) st = "error"; return; }
             try {
                 unmute();
                 if (vol >= 0 && volDone) setVol(vol / 100.0);
@@ -519,7 +519,7 @@ class CastOut implements SpeakerOut {
                     JSONArray items = new JSONArray().put(item(u, title, start));
                     if (next != null && !next.isEmpty()) items.put(item(next, title, 0));
                     itemUrl.clear(); curItem = -1;
-                    link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_LOAD").put("requestId", ++req).put("sessionId", sessionId)
+                    link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_LOAD").put("requestId", loadReq = ++req).put("sessionId", sessionId)
                         .put("items", items).put("startIndex", 0).put("repeatMode", "REPEAT_OFF"));
                 } else if (next != null && !next.isEmpty() && !itemUrl.containsValue(next) && mediaSession >= 0) {
                     link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_INSERT").put("requestId", ++req).put("mediaSessionId", mediaSession)
@@ -630,7 +630,7 @@ class CastOut implements SpeakerOut {
                         if ("PLAYING".equals(ps)) rs = "playing";
                         else if ("BUFFERING".equals(ps)) { if (!"playing".equals(rs)) rs = "buffering"; }
                         else if ("PAUSED".equals(ps)) rs = "paused";
-                        else if ("IDLE".equals(ps)) rs = "ERROR".equals(why) ? "error" : why.length() > 0 ? "ended" : rs;
+                        else if ("IDLE".equals(ps)) { rs = "ERROR".equals(why) ? "error" : why.length() > 0 ? "ended" : rs; if ("ERROR".equals(why)) Log.w(TAG, "speaker: IDLE ERROR " + s.optString("extendedStatus")); }
                         /* only the page's own sound is reported (not a queued next one it hasn't asked for yet) */
                         String ciUrl = itemUrl.get(curItem);
                         boolean mine = ciUrl == null ? !"ended".equals(st) : ciUrl.equals(url);
@@ -638,7 +638,14 @@ class CastOut implements SpeakerOut {
                         if (rs.length() > 0 && !("connecting".equals(st) && "ended".equals(rs))) st = rs;
                         if ("playing".equals(st)) played = true;
                         pos = rpos; posAt = rposAt; dur = rdur;
-                    } else if ("LOAD_FAILED".equals(type) || "LAUNCH_ERROR".equals(type) || "INVALID_REQUEST".equals(type)) { st = "error"; }
+                    } else if ("LOAD_FAILED".equals(type) || "LAUNCH_ERROR".equals(type) || "INVALID_REQUEST".equals(type)) {
+                        /* only a refused LOAD or LAUNCH fails the sound: a refused status, queue, seek or rate request
+                           (a group answers those now and then) is no reason to drop the speaker */
+                        int rq = j.optInt("requestId", -1);
+                        boolean fatal = !"INVALID_REQUEST".equals(type) || rq == loadReq || rq == launchReq;
+                        Log.w(TAG, type + " " + j.optString("reason") + " for request " + rq + (fatal ? "" : " (ignored)"));
+                        if (fatal) st = "error";
+                    }
                 }
             } catch (Exception e) {
                 Log.w(TAG, "conn", e);
@@ -647,6 +654,7 @@ class CastOut implements SpeakerOut {
                 if (!midLost && !retry() && !"ended".equals(st)) st = "error";
             }
             alive = false;
+            if (!closed) Log.i(TAG, "link ended (" + st + ", speaker " + rs + ")");
             if (midLost && resumeMid()) { close(true); return; }
             if (midLost && !"ended".equals(st)) st = "error";
             if (conn == this) conn = null;

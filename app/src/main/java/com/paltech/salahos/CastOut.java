@@ -42,7 +42,7 @@ class CastOut implements SpeakerOut {
     private static final String TAG = "SalahCast";
     private static final String TYPE = "_googlecast._tcp";
     private static final String APP = "CC1AD845";   /* Default Media Receiver */
-    private static final long SCREEN_GRACE = 4000;   /* ms after a sound ends before a display is let go */
+    private static final long SCREEN_GRACE = 6000;   /* ms after a sound ends before a display is let go */
     private static final String NS_CONN = "urn:x-cast:com.google.cast.tp.connection";
     private static final String NS_BEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
     private static final String NS_RECV = "urn:x-cast:com.google.cast.receiver";
@@ -541,8 +541,11 @@ class CastOut implements SpeakerOut {
                     if (busy) quietSince = 0; else if (quietSince == 0) quietSince = now; else if (now - quietSince > 30000) break;
                     /* A screen (a Nest Hub in the group, a TV) shows the cast screen while the app runs: once the sound has
                        ended (not paused), close the app after a short grace for the next sound, so it goes back to its
-                       clock or photos at once instead of 30 s later. The next sound relaunches muted, with no chime. */
-                    else if (("ended".equals(st) || "error".equals(st)) && now - quietSince > SCREEN_GRACE && screen()) { Log.i(TAG, "screen: closing now"); break; }
+                       clock or photos at once instead of 30 s later. The next sound relaunches muted, with no chime.
+                       Never while the speaker itself still plays: it may have moved on to the queued next ayah or surah
+                       before the page has taken it over (the Quran), which only the speaker's own state shows. */
+                    else if (("ended".equals(st) || "error".equals(st)) && !"playing".equals(rs) && !"buffering".equals(rs) && !"paused".equals(rs)
+                             && now - quietSince > SCREEN_GRACE && screen()) { Log.i(TAG, "screen: closing now"); break; }
                     String[] m = link.read();
                     if (m == null) { if (transport != null && mediaSession >= 0 && "playing".equals(st)) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req).put("mediaSessionId", mediaSession)); continue; }
                     JSONObject j; try { j = new JSONObject(m[2]); } catch (Exception e) { continue; }

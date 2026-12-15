@@ -42,6 +42,7 @@ class CastOut implements SpeakerOut {
     private static final String TAG = "SalahCast";
     private static final String TYPE = "_googlecast._tcp";
     private static final String APP = "CC1AD845";   /* Default Media Receiver */
+    private static volatile long lastMid;   /* when a sound last carried on over a new link (resumeMid) */
     private static final long SCREEN_GRACE = 6000;   /* ms after a sound ends before a display is let go */
     private static final String NS_CONN = "urn:x-cast:com.google.cast.tp.connection";
     private static final String NS_BEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
@@ -391,6 +392,24 @@ class CastOut implements SpeakerOut {
             return true;
         }
 
+        boolean midLost;
+        boolean isOn() { return "playing".equals(st) || "buffering".equals(st); }
+
+        /** the link or the app went away in the middle of a sound (a speaker group regrouping, a Wi-Fi blip): carry on
+            from the same point on a new link, so the sound stays on the speaker instead of falling back to the frame.
+            At most once in 20 s, so a speaker that keeps refusing still falls back. */
+        synchronized boolean resumeMid() {
+            Conn cur = conn; long now = System.currentTimeMillis();
+            if (!played || lt < 0 || lt != CastOut.this.tok || (cur != this && cur != null) || now - lastMid < 20000) return false;
+            lastMid = now;
+            final double at = Math.max(0, pos + ("playing".equals(st) ? (now - posAt) / 1000.0 * rate : 0));
+            final Conn n = new Conn(id); n.played = true; n.expect(lt, lu, at); n.st = "buffering"; conn = n;
+            final int t = lt; final String u = lu, ti = ltitle, nx = lnext; final int v = lvol;
+            work.execute(new Runnable() { @Override public void run() { n.load(t, u, ti, v, at, nx); n.played = true; } });
+            Log.i(TAG, "resumed on a new link at " + Math.round(at) + " s");
+            return true;
+        }
+
         boolean took(String u) { return curItem >= 0 && u.equals(itemUrl.get(curItem)) && ("playing".equals(rs) || "buffering".equals(rs));
         }
 
@@ -555,7 +574,7 @@ class CastOut implements SpeakerOut {
                     JSONObject j; try { j = new JSONObject(m[2]); } catch (Exception e) { continue; }
                     String type = j.optString("type");
                     if (NS_BEAT.equals(m[0]) && "PING".equals(type)) { link.send(m[1], NS_BEAT, new JSONObject().put("type", "PONG")); continue; }
-                    if ("CLOSE".equals(type) && m[1].equals(transport)) { st = "ended"; break; }
+                    if ("CLOSE".equals(type) && m[1].equals(transport)) { Log.i(TAG, "app closed on the speaker (" + st + ")"); midLost = isOn(); if (!midLost) st = "ended"; break; }
                     if ("RECEIVER_STATUS".equals(type)) {
                         JSONObject status = j.optJSONObject("status"); if (status == null) continue;
                         JSONObject v = status.optJSONObject("volume");
@@ -575,7 +594,9 @@ class CastOut implements SpeakerOut {
                                 synchronized (ready) { ready.notifyAll(); }
                             }
                         }
-                        if (transport != null && !ours && apps != null) { st = "ended"; break; }   /* someone else took the speaker */
+                        if (transport != null && !ours && apps != null) {   /* someone else took the speaker, or the app went away by itself */
+                            Log.i(TAG, "app gone from the speaker (" + apps.length() + " other apps, " + st + ")");
+                            midLost = apps.length() == 0 && isOn(); if (!midLost) st = "ended"; break; }
                         if (!ours && !launched && !launchWait) {   /* not running yet: launch it (muted, for no chime) */
                             if (volDone && !wasMuted && mzAsked && !mzDone) launchWait = true; else launch(volDone && !wasMuted);
                         }
@@ -622,9 +643,12 @@ class CastOut implements SpeakerOut {
             } catch (Exception e) {
                 Log.w(TAG, "conn", e);
                 alive = false;
-                if (!retry() && !"ended".equals(st)) st = "error";
+                midLost = played && isOn();
+                if (!midLost && !retry() && !"ended".equals(st)) st = "error";
             }
             alive = false;
+            if (midLost && resumeMid()) { close(true); return; }
+            if (midLost && !"ended".equals(st)) st = "error";
             if (conn == this) conn = null;
             close(true);
         }

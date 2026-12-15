@@ -42,6 +42,7 @@ class CastOut implements SpeakerOut {
     private static final String TAG = "SalahCast";
     private static final String TYPE = "_googlecast._tcp";
     private static final String APP = "CC1AD845";   /* Default Media Receiver */
+    private static final long SCREEN_GRACE = 4000;   /* ms after a sound ends before a display is let go */
     private static final String NS_CONN = "urn:x-cast:com.google.cast.tp.connection";
     private static final String NS_BEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
     private static final String NS_RECV = "urn:x-cast:com.google.cast.receiver";
@@ -49,7 +50,7 @@ class CastOut implements SpeakerOut {
     private static final String NS_MZ = "urn:x-cast:com.google.cast.multizone";
     private static final long CHIME_MS = 1800;   /* the speaker's launch chime is over by then */
 
-    static final class Dev { String id, name, model, host; int port; boolean group; long seen; }
+    static final class Dev { String id, name, model, host; int port; boolean group, screen; long seen; }
 
     private final Context ctx;
     private final SharedPreferences prefs;
@@ -120,12 +121,21 @@ class CastOut implements SpeakerOut {
         try { byte[] b = i.getAttributes().get(k); return b == null ? "" : new String(b, StandardCharsets.UTF_8); } catch (Exception e) { return ""; }
     }
 
+    /** A Nest Hub, other smart display, TV or Chromecast: the "ca" capability bits say video out (bit 0); the model
+        name is the fallback when a speaker doesn't send them. */
+    static boolean hasScreen(String ca, String md) {
+        try { if (!ca.isEmpty()) return (Long.parseLong(ca.trim()) & 1) != 0; } catch (Exception ignored) { }
+        String m = md == null ? "" : md.toLowerCase(java.util.Locale.ROOT);
+        return m.contains("hub") || m.contains("display") || m.contains("chromecast") || m.contains("tv");
+    }
+
     private void found(NsdServiceInfo i) {
         Dev d = new Dev();
         d.id = attr(i, "id"); if (d.id.isEmpty()) d.id = i.getServiceName();
         d.name = attr(i, "fn"); if (d.name.isEmpty()) d.name = i.getServiceName();
         d.model = attr(i, "md");
         d.group = "Google Cast Group".equalsIgnoreCase(d.model);
+        d.screen = !d.group && hasScreen(attr(i, "ca"), d.model);
         d.host = i.getHost() == null ? null : i.getHost().getHostAddress();
         d.port = i.getPort();
         d.seen = System.currentTimeMillis();
@@ -341,6 +351,7 @@ class CastOut implements SpeakerOut {
         boolean mzAsked, mzDone, launchWait; final java.util.List<Dev> members = new java.util.ArrayList<>();
         final java.util.List<Link> mutedLinks = new java.util.ArrayList<>();
         int req = 10; long quietSince = 0;
+        boolean screen() { if (dev.screen) return true; for (Dev m : members) if (m.screen) return true; return false; }
         final Object ready = new Object();
 
         Conn(String i) { id = i; Dev d = where(i); dev = d != null ? d : new Dev(); if (d == null) dev.id = i; new Thread(this, "cast-conn").start(); }
@@ -513,7 +524,7 @@ class CastOut implements SpeakerOut {
             Dev d = dev.host != null ? dev : null;
             for (int i = 0; d == null && i < 16 && alive; i++) { try { Thread.sleep(250); } catch (InterruptedException ignored) { } d = where(id); }
             if (d == null) { st = "error"; alive = false; if (conn == this) conn = null; return; }
-            dev.host = d.host; dev.port = d.port; dev.name = d.name;
+            dev.host = d.host; dev.port = d.port; dev.name = d.name; dev.screen |= d.screen;
             long beat = 0;
             try {
                 link = new Link(d);
@@ -528,6 +539,10 @@ class CastOut implements SpeakerOut {
                     if (now - beat > 5000) { beat = now; link.send("receiver-0", NS_BEAT, new JSONObject().put("type", "PING")); }
                     boolean busy = "playing".equals(st) || "buffering".equals(st) || "connecting".equals(st);
                     if (busy) quietSince = 0; else if (quietSince == 0) quietSince = now; else if (now - quietSince > 30000) break;
+                    /* A screen (a Nest Hub in the group, a TV) shows the cast screen while the app runs: once the sound has
+                       ended (not paused), close the app after a short grace for the next sound, so it goes back to its
+                       clock or photos at once instead of 30 s later. The next sound relaunches muted, with no chime. */
+                    else if (("ended".equals(st) || "error".equals(st)) && now - quietSince > SCREEN_GRACE && screen()) { Log.i(TAG, "screen: closing now"); break; }
                     String[] m = link.read();
                     if (m == null) { if (transport != null && mediaSession >= 0 && "playing".equals(st)) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req).put("mediaSessionId", mediaSession)); continue; }
                     JSONObject j; try { j = new JSONObject(m[2]); } catch (Exception e) { continue; }

@@ -42,6 +42,8 @@ class CastOut implements SpeakerOut {
     private static final String TAG = "SalahCast";
     private static final String TYPE = "_googlecast._tcp";
     private static final String APP = "CC1AD845";   /* Default Media Receiver */
+    private static volatile long lastMid;   /* when a sound last carried on over a new link (resumeMid) */
+    private static final long SCREEN_GRACE = 6000;   /* ms after a sound ends before a display is let go */
     private static final String NS_CONN = "urn:x-cast:com.google.cast.tp.connection";
     private static final String NS_BEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
     private static final String NS_RECV = "urn:x-cast:com.google.cast.receiver";
@@ -49,7 +51,7 @@ class CastOut implements SpeakerOut {
     private static final String NS_MZ = "urn:x-cast:com.google.cast.multizone";
     private static final long CHIME_MS = 1800;   /* the speaker's launch chime is over by then */
 
-    static final class Dev { String id, name, model, host; int port; boolean group; long seen; }
+    static final class Dev { String id, name, model, host; int port; boolean group, screen; long seen; }
 
     private final Context ctx;
     private final SharedPreferences prefs;
@@ -120,12 +122,21 @@ class CastOut implements SpeakerOut {
         try { byte[] b = i.getAttributes().get(k); return b == null ? "" : new String(b, StandardCharsets.UTF_8); } catch (Exception e) { return ""; }
     }
 
+    /** A Nest Hub, other smart display, TV or Chromecast: the "ca" capability bits say video out (bit 0); the model
+        name is the fallback when a speaker doesn't send them. */
+    static boolean hasScreen(String ca, String md) {
+        try { if (!ca.isEmpty()) return (Long.parseLong(ca.trim()) & 1) != 0; } catch (Exception ignored) { }
+        String m = md == null ? "" : md.toLowerCase(java.util.Locale.ROOT);
+        return m.contains("hub") || m.contains("display") || m.contains("chromecast") || m.contains("tv");
+    }
+
     private void found(NsdServiceInfo i) {
         Dev d = new Dev();
         d.id = attr(i, "id"); if (d.id.isEmpty()) d.id = i.getServiceName();
         d.name = attr(i, "fn"); if (d.name.isEmpty()) d.name = i.getServiceName();
         d.model = attr(i, "md");
         d.group = "Google Cast Group".equalsIgnoreCase(d.model);
+        d.screen = !d.group && hasScreen(attr(i, "ca"), d.model);
         d.host = i.getHost() == null ? null : i.getHost().getHostAddress();
         d.port = i.getPort();
         d.seen = System.currentTimeMillis();
@@ -341,6 +352,7 @@ class CastOut implements SpeakerOut {
         boolean mzAsked, mzDone, launchWait; final java.util.List<Dev> members = new java.util.ArrayList<>();
         final java.util.List<Link> mutedLinks = new java.util.ArrayList<>();
         int req = 10; long quietSince = 0;
+        boolean screen() { if (dev.screen) return true; for (Dev m : members) if (m.screen) return true; return false; }
         final Object ready = new Object();
 
         Conn(String i) { id = i; Dev d = where(i); dev = d != null ? d : new Dev(); if (d == null) dev.id = i; new Thread(this, "cast-conn").start(); }
@@ -356,6 +368,10 @@ class CastOut implements SpeakerOut {
            finished and gone quiet the receiver app may close itself at any moment, so a new sound opens a new link. */
         boolean usable() {
             if (!alive || closed) return false;
+            /* the app is still up on the speaker (it says so when it closes): the next sound reuses it. Opening a new
+               link instead STOPs this one, which can close the app under the new link (a gap, or the sound falls back
+               to the frame), and every relaunch costs a muted start. */
+            if (transport != null) return true;
             String s0 = st, r0 = rs;
             return "connecting".equals(s0) || "playing".equals(s0) || "buffering".equals(s0) || "paused".equals(s0)
                 || "playing".equals(r0) || "buffering".equals(r0) || "paused".equals(r0);
@@ -376,6 +392,25 @@ class CastOut implements SpeakerOut {
             return true;
         }
 
+        boolean midLost; volatile int loadReq = -1, launchReq = -1;
+        volatile boolean wantPause; volatile JSONObject lastCmd, resend; volatile int lastCmdReq = -1; long lastKick; int kicks;
+        boolean isOn() { return "playing".equals(st) || "buffering".equals(st); }
+
+        /** the link or the app went away in the middle of a sound (a speaker group regrouping, a Wi-Fi blip): carry on
+            from the same point on a new link, so the sound stays on the speaker instead of falling back to the frame.
+            At most once in 20 s, so a speaker that keeps refusing still falls back. */
+        synchronized boolean resumeMid() {
+            Conn cur = conn; long now = System.currentTimeMillis();
+            if (!played || lt < 0 || lt != CastOut.this.tok || (cur != this && cur != null) || now - lastMid < 20000) return false;
+            lastMid = now;
+            final double at = Math.max(0, pos + ("playing".equals(st) ? (now - posAt) / 1000.0 * rate : 0));
+            final Conn n = new Conn(id); n.played = true; n.expect(lt, lu, at); n.st = "buffering"; conn = n;
+            final int t = lt; final String u = lu, ti = ltitle, nx = lnext; final int v = lvol;
+            work.execute(new Runnable() { @Override public void run() { n.load(t, u, ti, v, at, nx); n.played = true; } });
+            Log.i(TAG, "resumed on a new link at " + Math.round(at) + " s");
+            return true;
+        }
+
         boolean took(String u) { return curItem >= 0 && u.equals(itemUrl.get(curItem)) && ("playing".equals(rs) || "buffering".equals(rs));
         }
 
@@ -384,7 +419,7 @@ class CastOut implements SpeakerOut {
             if (mute) muteMembers();
             if (mute) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
             launchAt = System.currentTimeMillis();
-            link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", ++req).put("appId", APP));
+            link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", launchReq = ++req).put("appId", APP));
         }
 
         /** gives the speaker its sound back (the chime is over by now), at the wanted volume */
@@ -454,7 +489,9 @@ class CastOut implements SpeakerOut {
                 if (link == null || transport == null || mediaSession < 0) return;
                 if ("PAUSE".equals(type) && !"playing".equals(st) && !"buffering".equals(st)) return;
                 JSONObject j = extra != null ? extra : new JSONObject();
+                if ("PAUSE".equals(type)) wantPause = true; else if ("PLAY".equals(type)) wantPause = false;
                 j.put("type", type).put("requestId", ++req).put("mediaSessionId", mediaSession);
+                lastCmd = j; lastCmdReq = req;
                 link.send(transport, NS_MEDIA, j);
             } catch (Exception e) { Log.w(TAG, type, e); }
         }
@@ -476,8 +513,8 @@ class CastOut implements SpeakerOut {
 
         void load(int t, String u, String title, int vol, double start, String next) {
             if (t != tok || t != CastOut.this.tok) return;   /* a newer sound already asked, or the page stopped it */
-            wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false;
-            if (!up()) { if (t == tok && !retry()) st = "error"; return; }
+            wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false; wantPause = false; kicks = 0;
+            if (!up()) { Log.w(TAG, "load: the app never came up"); if (t == tok && !retry()) st = "error"; return; }
             try {
                 unmute();
                 if (vol >= 0 && volDone) setVol(vol / 100.0);
@@ -485,7 +522,7 @@ class CastOut implements SpeakerOut {
                     JSONArray items = new JSONArray().put(item(u, title, start));
                     if (next != null && !next.isEmpty()) items.put(item(next, title, 0));
                     itemUrl.clear(); curItem = -1;
-                    link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_LOAD").put("requestId", ++req).put("sessionId", sessionId)
+                    link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_LOAD").put("requestId", loadReq = ++req).put("sessionId", sessionId)
                         .put("items", items).put("startIndex", 0).put("repeatMode", "REPEAT_OFF"));
                 } else if (next != null && !next.isEmpty() && !itemUrl.containsValue(next) && mediaSession >= 0) {
                     link.send(transport, NS_MEDIA, new JSONObject().put("type", "QUEUE_INSERT").put("requestId", ++req).put("mediaSessionId", mediaSession)
@@ -513,7 +550,7 @@ class CastOut implements SpeakerOut {
             Dev d = dev.host != null ? dev : null;
             for (int i = 0; d == null && i < 16 && alive; i++) { try { Thread.sleep(250); } catch (InterruptedException ignored) { } d = where(id); }
             if (d == null) { st = "error"; alive = false; if (conn == this) conn = null; return; }
-            dev.host = d.host; dev.port = d.port; dev.name = d.name;
+            dev.host = d.host; dev.port = d.port; dev.name = d.name; dev.screen |= d.screen;
             long beat = 0;
             try {
                 link = new Link(d);
@@ -528,12 +565,19 @@ class CastOut implements SpeakerOut {
                     if (now - beat > 5000) { beat = now; link.send("receiver-0", NS_BEAT, new JSONObject().put("type", "PING")); }
                     boolean busy = "playing".equals(st) || "buffering".equals(st) || "connecting".equals(st);
                     if (busy) quietSince = 0; else if (quietSince == 0) quietSince = now; else if (now - quietSince > 30000) break;
+                    /* A screen (a Nest Hub in the group, a TV) shows the cast screen while the app runs: once the sound has
+                       ended (not paused), close the app after a short grace for the next sound, so it goes back to its
+                       clock or photos at once instead of 30 s later. The next sound relaunches muted, with no chime.
+                       Never while the speaker itself still plays: it may have moved on to the queued next ayah or surah
+                       before the page has taken it over (the Quran), which only the speaker's own state shows. */
+                    else if (("ended".equals(st) || "error".equals(st)) && !"playing".equals(rs) && !"buffering".equals(rs) && !"paused".equals(rs)
+                             && now - quietSince > SCREEN_GRACE && screen()) { Log.i(TAG, "screen: closing now"); break; }
                     String[] m = link.read();
-                    if (m == null) { if (transport != null && mediaSession >= 0 && "playing".equals(st)) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req).put("mediaSessionId", mediaSession)); continue; }
+                    if (m == null) { if (transport != null && mediaSession >= 0 && "playing".equals(st)) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req)); continue; }
                     JSONObject j; try { j = new JSONObject(m[2]); } catch (Exception e) { continue; }
                     String type = j.optString("type");
                     if (NS_BEAT.equals(m[0]) && "PING".equals(type)) { link.send(m[1], NS_BEAT, new JSONObject().put("type", "PONG")); continue; }
-                    if ("CLOSE".equals(type) && m[1].equals(transport)) { st = "ended"; break; }
+                    if ("CLOSE".equals(type) && m[1].equals(transport)) { Log.i(TAG, "app closed on the speaker (" + st + ")"); midLost = isOn(); if (!midLost) st = "ended"; break; }
                     if ("RECEIVER_STATUS".equals(type)) {
                         JSONObject status = j.optJSONObject("status"); if (status == null) continue;
                         JSONObject v = status.optJSONObject("volume");
@@ -553,7 +597,9 @@ class CastOut implements SpeakerOut {
                                 synchronized (ready) { ready.notifyAll(); }
                             }
                         }
-                        if (transport != null && !ours && apps != null) { st = "ended"; break; }   /* someone else took the speaker */
+                        if (transport != null && !ours && apps != null) {   /* someone else took the speaker, or the app went away by itself */
+                            Log.i(TAG, "app gone from the speaker (" + apps.length() + " other apps, " + st + ")");
+                            midLost = apps.length() == 0 && isOn(); if (!midLost) st = "ended"; break; }
                         if (!ours && !launched && !launchWait) {   /* not running yet: launch it (muted, for no chime) */
                             if (volDone && !wasMuted && mzAsked && !mzDone) launchWait = true; else launch(volDone && !wasMuted);
                         }
@@ -571,6 +617,7 @@ class CastOut implements SpeakerOut {
                         if (a == null || a.length() == 0) continue;
                         JSONObject s = a.getJSONObject(0);
                         mediaSession = s.optLong("mediaSessionId", mediaSession);
+                        if (resend != null) { JSONObject r = resend; resend = null; r.put("mediaSessionId", mediaSession).put("requestId", ++req); link.send(transport, NS_MEDIA, r); }
                         JSONArray items = s.optJSONArray("items");
                         if (items != null) for (int k = 0; k < items.length(); k++) { JSONObject it = items.getJSONObject(k); JSONObject md = it.optJSONObject("media");
                             if (md != null) itemUrl.put(it.optInt("itemId"), md.optString("contentId")); }
@@ -586,8 +633,14 @@ class CastOut implements SpeakerOut {
                         String ps = s.optString("playerState"), why = s.optString("idleReason");
                         if ("PLAYING".equals(ps)) rs = "playing";
                         else if ("BUFFERING".equals(ps)) { if (!"playing".equals(rs)) rs = "buffering"; }
-                        else if ("PAUSED".equals(ps)) rs = "paused";
-                        else if ("IDLE".equals(ps)) rs = "ERROR".equals(why) ? "error" : why.length() > 0 ? "ended" : rs;
+                        else if ("PAUSED".equals(ps)) { rs = "paused";
+                            /* paused by the speaker itself (a group stalling between loads), not by the page: play on */
+                            long nw = System.currentTimeMillis();
+                            if (!wantPause && mediaSession >= 0 && nw - lastKick > 3000 && kicks < 5) { lastKick = nw; kicks++;
+                                Log.i(TAG, "speaker paused by itself: playing on");
+                                link.send(transport, NS_MEDIA, new JSONObject().put("type", "PLAY").put("requestId", ++req).put("mediaSessionId", s.optLong("mediaSessionId", mediaSession))); }
+                        }
+                        else if ("IDLE".equals(ps)) { rs = "ERROR".equals(why) ? "error" : why.length() > 0 ? "ended" : rs; if ("ERROR".equals(why)) Log.w(TAG, "speaker: IDLE ERROR " + s.optString("extendedStatus")); }
                         /* only the page's own sound is reported (not a queued next one it hasn't asked for yet) */
                         String ciUrl = itemUrl.get(curItem);
                         boolean mine = ciUrl == null ? !"ended".equals(st) : ciUrl.equals(url);
@@ -595,14 +648,32 @@ class CastOut implements SpeakerOut {
                         if (rs.length() > 0 && !("connecting".equals(st) && "ended".equals(rs))) st = rs;
                         if ("playing".equals(st)) played = true;
                         pos = rpos; posAt = rposAt; dur = rdur;
-                    } else if ("LOAD_FAILED".equals(type) || "LAUNCH_ERROR".equals(type) || "INVALID_REQUEST".equals(type)) { st = "error"; }
+                    } else if ("LOAD_FAILED".equals(type) || "LAUNCH_ERROR".equals(type) || "INVALID_REQUEST".equals(type)) {
+                        /* only a refused LOAD or LAUNCH fails the sound: a refused status, queue, seek or rate request
+                           (a group answers those now and then) is no reason to drop the speaker */
+                        int rq = j.optInt("requestId", -1);
+                        /* a stale media session id (the speaker moved to a new session after a load): fetch the current one,
+                           then send the page's last order again */
+                        if ("INVALID_MEDIA_SESSION_ID".equals(j.optString("reason"))) {
+                            if (rq == lastCmdReq && lastCmd != null) { resend = lastCmd; lastCmd = null; }
+                            link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req));
+                            continue;
+                        }
+                        boolean fatal = !"INVALID_REQUEST".equals(type) || rq == loadReq || rq == launchReq;
+                        Log.w(TAG, type + " " + j.optString("reason") + " for request " + rq + (fatal ? "" : " (ignored)"));
+                        if (fatal) st = "error";
+                    }
                 }
             } catch (Exception e) {
                 Log.w(TAG, "conn", e);
                 alive = false;
-                if (!retry() && !"ended".equals(st)) st = "error";
+                midLost = played && isOn();
+                if (!midLost && !retry() && !"ended".equals(st)) st = "error";
             }
             alive = false;
+            if (!closed) Log.i(TAG, "link ended (" + st + ", speaker " + rs + ")");
+            if (midLost && resumeMid()) { close(true); return; }
+            if (midLost && !"ended".equals(st)) st = "error";
             if (conn == this) conn = null;
             close(true);
         }

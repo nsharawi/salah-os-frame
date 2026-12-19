@@ -308,14 +308,12 @@ h1{margin:32px 0 0;font-size:48px;line-height:60px}
 .seg{display:inline-flex;align-self:flex-start;height:56px;margin-top:32px;border:1px solid var(--line);border-radius:28px;overflow:hidden}
 .seg button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:120px;padding:0 24px;border:0;background:none;color:var(--on);font:500 24px/36px "Cairo",system-ui,sans-serif;cursor:pointer}
 .seg button+button{border-inline-start:1px solid var(--line)}
-.seg button.on{background:#CFE6F1;color:#344A52}
-.seg button.on:before{content:"";width:18px;height:10px;border-inline-start:2.5px solid currentColor;border-block-end:2.5px solid currentColor;transform:translateY(-3px) rotate(-45deg);margin-inline-end:4px}
-[dir=rtl] .seg button.on:before{transform:translateY(-3px) rotate(-45deg) scaleX(-1)}
-@media (prefers-color-scheme:dark){.seg button.on{background:#334A52;color:#CFE6F1}}
+/* the choice shows by colour alone, on primary (Dean, 19 Dec 2026: no dark on dark / light on light, no check) */
+.seg button.on{background:var(--p);color:var(--on-p)}
 /* what setup does */
 .wzst{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:32px}
 .wzst li{display:flex;align-items:flex-start;gap:24px}
-.wzst .n{flex:none;width:56px;height:56px;border-radius:28px;display:grid;place-items:center;background:var(--row);color:var(--on);font-weight:500}
+.wzst .n{flex:none;width:56px;height:56px;border-radius:28px;display:grid;place-items:center;background:var(--p);color:var(--on-p);font-weight:500}
 .wzst b{display:block;font-weight:500;font-size:24px;line-height:36px}
 .wzst span:not(.n){color:var(--dim);font-size:24px;line-height:36px}
 @media (max-width:900px),(max-height:560px){.back{inset-block-end:16px;inset-inline-start:8px}.wzi{margin-top:0}}

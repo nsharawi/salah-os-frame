@@ -34,6 +34,8 @@ import javax.crypto.spec.PBEKeySpec;
  */
 public class Tech {
     static final long IDLE_MS = 10L * 60 * 1000;
+    // A session ends an hour after it was opened, however busy (console batch 6, Dean Dec 2026): a code is not a standing key.
+    static final long MAX_MS = 60L * 60 * 1000;
     private static final int MAX_FAILS = 5;
     private static final long LOCKOUT_MS = 5L * 60 * 1000;
 
@@ -41,6 +43,7 @@ public class Tech {
     // Android restarts the app while a technician is in another app. A frame restart always locks.
     private static volatile long last;          // elapsedRealtime of the last technician action, 0 = locked
     private static long saved;
+    private static volatile long opened;        // elapsedRealtime when this session was unlocked
     private static int fails;
     private static long lockedUntil;
 
@@ -59,10 +62,10 @@ public class Tech {
         if (last == 0) {
             SharedPreferences p = prefs(c);
             long l = p.getLong("tech_last", 0);
-            if (l > 0 && p.getInt("tech_boot", -1) == boot(c) && now >= l) last = l;
+            if (l > 0 && p.getInt("tech_boot", -1) == boot(c) && now >= l) { last = l; opened = p.getLong("tech_open", l); }
         }
         if (last == 0) return false;
-        if (now - last > IDLE_MS) { setLocked(c); return false; }
+        if (now - last > IDLE_MS || now - opened > MAX_MS) { setLocked(c); return false; }
         return true;
     }
 
@@ -74,12 +77,12 @@ public class Tech {
 
     private static void save(Context c) {
         saved = last;
-        prefs(c).edit().putLong("tech_last", last).putInt("tech_boot", boot(c)).apply();
+        prefs(c).edit().putLong("tech_last", last).putLong("tech_open", opened).putInt("tech_boot", boot(c)).apply();
     }
 
-    static void setUnlocked(Context c) { last = SystemClock.elapsedRealtime(); save(c); }
+    static void setUnlocked(Context c) { last = opened = SystemClock.elapsedRealtime(); save(c); }
 
-    static void setLocked(Context c) { last = 0; saved = 0; prefs(c).edit().remove("tech_last").apply(); }
+    static void setLocked(Context c) { last = 0; saved = 0; opened = 0; prefs(c).edit().remove("tech_last").remove("tech_open").apply(); }
 
     private String pinRecord() {
         try {

@@ -1,5 +1,6 @@
 {
  "en": [
+  "A Google speaker no longer plays its volume sound before and after each reminder or adhan.",
   "The volume of a speaker changes at once while a sound plays there, and the speaker returns to its own volume afterwards.",
   "The Quran and other long recordings keep playing on a Google speaker group instead of moving to the device's own speaker partway through.",
   "A Nest Hub or other smart display that plays sounds from the device, alone or in a speaker group, returns to its clock or photos a few seconds after each sound ends.",
@@ -36,6 +37,7 @@
   "The frame turns its Wi-Fi back on after setup, so it never gets stuck on Let’s get you connected."
  ],
  "ar": [
+  "لم تعد سماعة Google تُصدر صوت تغيير مستوى الصوت قبل كل تذكير أو أذان وبعده.",
   "يتغيّر مستوى صوت السماعة فورًا أثناء التشغيل عليها، ثم تعود السماعة إلى مستوى صوتها بعد ذلك.",
   "يستمر تشغيل القرآن والتسجيلات الطويلة الأخرى على مجموعة مكبّرات صوت Google بدلاً من الانتقال إلى مكبّر صوت الجهاز في منتصف التشغيل.",
   "تعود شاشة Nest Hub أو أي شاشة ذكية أخرى تُشغِّل أصوات الجهاز، منفردةً أو ضمن مجموعة مكبّرات صوت، إلى الساعة أو الصور بعد ثوانٍ من انتهاء كل صوت.",

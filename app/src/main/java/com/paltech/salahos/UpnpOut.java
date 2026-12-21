@@ -327,7 +327,7 @@ class UpnpOut implements SpeakerOut {
 
     @Override public void volume(final String id, final int vol) {
         Conn c = conn;
-        if (c != null && c.alive && c.id.equals(id) && c.dev != null) { final Conn cc = c; work.execute(() -> { cc.setVol(vol); cc.before = -1; }); return; }   /* the owner's own choice now: not put back */
+        if (c != null && c.alive && c.id.equals(id) && c.dev != null) { final Conn cc = c; work.execute(() -> cc.setVol(vol)); return; }   /* live, for this sound only: the speaker's own level comes back when our sound is over */
         work.execute(() -> {
             Dev d = target(id);
             if (d == null || d.rc == null) return;

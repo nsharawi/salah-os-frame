@@ -235,13 +235,13 @@ class CastOut implements SpeakerOut {
         Conn c = conn;
         letGo(c);
         if (c == null) return "{\"tok\":" + tok + ",\"st\":\"idle\"}";
-        return "{\"tok\":" + c.tok + ",\"st\":\"" + c.st + "\",\"pos\":" + c.pos + ",\"at\":" + c.posAt + ",\"rate\":" + c.rate + ",\"dur\":" + c.dur + "}";
+        return "{\"tok\":" + c.tok + ",\"st\":\"" + c.st + "\",\"pos\":" + c.pos + ",\"at\":" + c.posAt + ",\"rate\":" + c.rate + ",\"dur\":" + c.dur + ",\"vol\":" + (c.nowVol < 0 ? -1 : Math.round(c.nowVol * 100)) + ",\"volAt\":" + c.lastSet + "}";
     }
 
     /** Sets the speaker's volume now (Settings slider): on the open connection, or by a short one. */
     public void volume(final String id, final int vol) {
         Conn c = conn;
-        if (c != null && c.alive && c.dev.id.equals(id)) { c.setVol(vol / 100.0); c.before = -1; return; }   /* the owner's own choice now: not put back */
+        if (c != null && c.alive && c.dev.id.equals(id)) { c.setVol(vol / 100.0); c.lastSet = System.currentTimeMillis(); return; }   /* live, for this sound only: the speaker's own level comes back when our sound is over */
         work.execute(new Runnable() { @Override public void run() {
             Dev d = where(id); if (d == null) return;
             try (Link l = new Link(d)) { l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 1).put("volume", new JSONObject().put("level", vol / 100.0))); }
@@ -343,6 +343,8 @@ class CastOut implements SpeakerOut {
         volatile String rs = ""; volatile double rpos, rdur; volatile long rposAt;
         final Map<Integer, String> itemUrl = new ConcurrentHashMap<>();
         double before = -1; boolean volDone; int wantVol = -1;
+        /* the level the speaker reports now (0-1, -1 unknown), so the page can follow its own buttons; lastSet: when we last set it */
+        volatile double nowVol = -1; volatile long lastSet;
         /* Quiet start: a Google speaker plays its "cast" chime when a receiver app launches on it (not when one that is
            already running takes a new sound). So when the app isn't running yet, the speaker is muted for the launch and
            unmuted just before the sound loads, once the chime is over. muteHeld: muted by us and not yet given back. */
@@ -481,6 +483,7 @@ class CastOut implements SpeakerOut {
         }
 
         void setVol(double lv) {
+            lastSet = System.currentTimeMillis();
             try { if (link != null) link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("level", Math.max(0, Math.min(1, lv))))); } catch (Exception ignored) { }
         }
 
@@ -581,6 +584,7 @@ class CastOut implements SpeakerOut {
                     if ("RECEIVER_STATUS".equals(type)) {
                         JSONObject status = j.optJSONObject("status"); if (status == null) continue;
                         JSONObject v = status.optJSONObject("volume");
+                        if (v != null && v.has("level")) nowVol = v.optDouble("level", -1);
                         if (v != null && !volDone && v.has("level")) { before = v.optDouble("level", -1); wasMuted = v.optBoolean("muted", false); volDone = true;
                             /* muted by us last time and never given back (the app was stopped mid-launch): not the owner's mute */
                             if (wasMuted && id.equals(prefs.getString("castMutedBy", ""))) { wasMuted = false; link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", false))); }

@@ -241,7 +241,7 @@ class CastOut implements SpeakerOut {
     /** Sets the speaker's volume now (Settings slider): on the open connection, or by a short one. */
     public void volume(final String id, final int vol) {
         Conn c = conn;
-        if (c != null && c.alive && c.dev.id.equals(id)) { c.setVol(vol / 100.0); c.lastSet = System.currentTimeMillis(); return; }   /* live, for this sound only: the speaker's own level comes back when our sound is over */
+        if (c != null && c.alive && c.dev.id.equals(id)) { c.setVol(vol / 100.0); c.volChanged = true; return; }   /* live, for this sound only: the speaker's own level comes back when our sound is over */
         work.execute(new Runnable() { @Override public void run() {
             Dev d = where(id); if (d == null) return;
             try (Link l = new Link(d)) { l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 1).put("volume", new JSONObject().put("level", vol / 100.0))); }
@@ -333,6 +333,16 @@ class CastOut implements SpeakerOut {
     }
 
     /** The open connection to one speaker, with its receiver app and the sound it plays now. */
+    /** sets a speaker's level without its volume tone: as is when it is muted already, else muted, level, unmuted */
+    static void quietLevel(Link l, double lv, boolean muted, int rq) throws Exception {
+        JSONObject level = new JSONObject().put("type", "SET_VOLUME").put("requestId", rq).put("volume", new JSONObject().put("level", lv));
+        if (muted) { l.send("receiver-0", NS_RECV, level); return; }
+        l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", rq + 50000).put("volume", new JSONObject().put("muted", true)));
+        l.send("receiver-0", NS_RECV, level);
+        try { Thread.sleep(250); } catch (InterruptedException ignored) { }   /* the level is taken before the sound comes back */
+        l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", rq + 50001).put("volume", new JSONObject().put("muted", false)));
+    }
+
     private final class Conn implements Runnable {
         final Dev dev; final String id;
         volatile boolean alive = true, closed;
@@ -343,6 +353,13 @@ class CastOut implements SpeakerOut {
         volatile String rs = ""; volatile double rpos, rdur; volatile long rposAt;
         final Map<Integer, String> itemUrl = new ConcurrentHashMap<>();
         double before = -1; boolean volDone; int wantVol = -1;
+        /* Quiet volume (Dean, 21 Dec 2026: a Nest speaker played its volume sound with every tasbeeh, though it was already
+           at the level asked for). A Google speaker sounds a short tone whenever its volume is set. So the level is only
+           sent when it really differs (VOL_TOL: the speaker stores its own steps, so 0.40 can come back as 0.39), it is sent
+           while the speaker is still muted for the launch, and otherwise inside a mute (muted, level, unmuted); the
+           speaker's own level is put back the same way, and only when we changed it. */
+        static final double VOL_TOL = 0.025;
+        volatile boolean volChanged;
         /* the level the speaker reports now (0-1, -1 unknown), so the page can follow its own buttons; lastSet: when we last set it */
         volatile double nowVol = -1; volatile long lastSet;
         /* Quiet start: a Google speaker plays its "cast" chime when a receiver app launches on it (not when one that is
@@ -482,6 +499,15 @@ class CastOut implements SpeakerOut {
             prefs.edit().remove("castMutedMembers").apply();
         }
 
+        /** sets our level for this sound without the speaker's volume tone (see VOL_TOL) */
+        void quietVol(double lv) {
+            lv = Math.max(0, Math.min(1, lv));
+            if (nowVol >= 0 && Math.abs(lv - nowVol) < VOL_TOL) return;
+            volChanged = true; lastSet = System.currentTimeMillis();
+            try { if (link != null) quietLevel(link, lv, muteHeld || wasMuted, ++req); } catch (Exception ignored) { }
+        }
+
+        /** the speaker's live slider (Settings): sent as is */
         void setVol(double lv) {
             lastSet = System.currentTimeMillis();
             try { if (link != null) link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("level", Math.max(0, Math.min(1, lv))))); } catch (Exception ignored) { }
@@ -519,8 +545,8 @@ class CastOut implements SpeakerOut {
             wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false; wantPause = false; kicks = 0;
             if (!up()) { Log.w(TAG, "load: the app never came up"); if (t == tok && !retry()) st = "error"; return; }
             try {
+                if (vol >= 0 && volDone) quietVol(vol / 100.0);   /* still muted for the launch, if it was: no tone */
                 unmute();
-                if (vol >= 0 && volDone) setVol(vol / 100.0);
                 if (!took(u)) {
                     JSONArray items = new JSONArray().put(item(u, title, start));
                     if (next != null && !next.isEmpty()) items.put(item(next, title, 0));
@@ -536,14 +562,14 @@ class CastOut implements SpeakerOut {
 
         void close(final boolean now) {
             if (closed) return; closed = true; alive = false;
-            final Link l = link; final String sid = sessionId; final double b = before; final boolean mh = muteHeld; muteHeld = false; if (mh) prefs.edit().remove("castMutedBy").apply();
+            final Link l = link; final String sid = sessionId; final double b = volChanged && (nowVol < 0 || Math.abs(before - nowVol) >= VOL_TOL) ? before : -1; final boolean mh = muteHeld, om = wasMuted; muteHeld = false; if (mh) prefs.edit().remove("castMutedBy").apply();
             if (l == null) return;
             new Thread(new Runnable() { @Override public void run() {
                 try {
                     if (sid != null) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "STOP").put("requestId", 99999).put("sessionId", sid));
+                    if (b >= 0) quietLevel(l, b, mh || om, 99998);   /* the speaker's own level back, before an unmute (no tone) */
                     if (mh) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99997).put("volume", new JSONObject().put("muted", false)));   /* never leave it muted */
                     if (mh) unmuteMembers();
-                    if (b >= 0) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99998).put("volume", new JSONObject().put("level", b)));
                 } catch (Exception ignored) { }
                 l.close();
             } }, "cast-close").start();
@@ -607,7 +633,7 @@ class CastOut implements SpeakerOut {
                         if (!ours && !launched && !launchWait) {   /* not running yet: launch it (muted, for no chime) */
                             if (volDone && !wasMuted && mzAsked && !mzDone) launchWait = true; else launch(volDone && !wasMuted);
                         }
-                        else if (ours && !launched) { launched = true; if (wantVol >= 0 && volDone) setVol(wantVol / 100.0); }   /* already running: no launch, no chime */
+                        else if (ours && !launched) { launched = true; if (wantVol >= 0 && volDone) quietVol(wantVol / 100.0); }   /* already running: no launch, no chime */
                     } else if ("MULTIZONE_STATUS".equals(type) && !mzDone) {
                         mzDone = true;
                         JSONObject status = j.optJSONObject("status"); JSONArray ds = status == null ? null : status.optJSONArray("devices");

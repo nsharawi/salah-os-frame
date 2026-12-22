@@ -64,7 +64,7 @@ class CastOut implements SpeakerOut {
     private static final String NS_MZ = "urn:x-cast:com.google.cast.multizone";
     private static final long CHIME_MS = 1800;   /* the speaker's launch chime is over by then */
 
-    static final class Dev { String id, name, model, host; int port; boolean group, screen; long seen; }
+    static final class Dev { String id, name, model, host; int port; boolean group, screen, tv; long seen; }
 
     private final Context ctx;
     private final SharedPreferences prefs;
@@ -150,6 +150,8 @@ class CastOut implements SpeakerOut {
         d.model = attr(i, "md");
         d.group = "Google Cast Group".equalsIgnoreCase(d.model);
         d.screen = !d.group && hasScreen(attr(i, "ca"), d.model);
+        String m = d.model.toLowerCase(java.util.Locale.ROOT);
+        d.tv = d.screen && !m.contains("hub") && !m.contains("display");   /* a TV, Chromecast or streamer: a sound there takes over what is being watched */
         d.host = i.getHost() == null ? null : i.getHost().getHostAddress();
         d.port = i.getPort();
         d.seen = System.currentTimeMillis();
@@ -167,11 +169,14 @@ class CastOut implements SpeakerOut {
         try {
             for (Dev d : devs.values()) {
                 JSONObject o = new JSONObject();
-                o.put("id", d.id); o.put("name", d.name); o.put("model", d.group ? "" : d.model); o.put("group", d.group ? 1 : 0); o.put("kind", "cast");
+                o.put("id", d.id); o.put("name", d.name); o.put("model", d.group ? "" : d.model); o.put("group", d.group ? 1 : 0); o.put("kind", "cast"); if (d.tv) o.put("tv", 1);
                 a.put(o);
             }
         } catch (Exception ignored) { }
     }
+
+    /** the address of the speaker or TV our sound is on now, else null (Pause the TV leaves that one alone) */
+    String liveHost() { Conn c = conn; return c != null && c.usable() ? c.dev.host : null; }
 
     public void pick(String id) {
         Dev d = id == null ? null : devs.get(id);

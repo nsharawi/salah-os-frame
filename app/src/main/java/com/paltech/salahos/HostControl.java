@@ -507,7 +507,8 @@ public class HostControl {
     public void tvKey(final String k) {
         if (!trusted) return;
         final int code = "play".equals(k) ? TvOut.KEY_PLAY : TvOut.KEY_PAUSE;
-        new Thread(() -> tv.key(code)).start();
+        final String on = cast.cast.liveHost();
+        new Thread(() -> tv.key(code, on)).start();
     }
 
     /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */

@@ -443,14 +443,21 @@ class TvOut {
         }
     }
 
-    /** One key press (KEY_PAUSE or KEY_PLAY) on every paired TV that is switched on, all at once. Off the main thread; true when any took it. */
-    boolean key(int code) {
+    /* TVs the adhan itself was cast to: a pause there would stop the adhan, so it isn't sent, nor the play after it */
+    private final java.util.Set<String> spared = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+
+    /** One key press (KEY_PAUSE or KEY_PLAY) on every paired TV that is switched on, all at once, but the one at castHost
+        (our sound plays there; null = none). Off the main thread; true when any took it. */
+    boolean key(int code, String castHost) {
         JSONArray a = paired();
         java.util.List<Thread> ts = new java.util.ArrayList<>();
         final boolean[] any = { false };
         for (int i = 0; i < a.length(); i++) {
             final JSONObject t = a.optJSONObject(i);
             if (t == null || !t.optBoolean("on", true)) continue;
+            String id = t.optString("id");
+            if (code == KEY_PAUSE) { if (castHost != null && castHost.equals(t.optString("host"))) { spared.add(id); continue; } spared.remove(id); }
+            else if (spared.remove(id)) continue;
             Thread th = new Thread(() -> { if (keyOne(t, code)) synchronized (any) { any[0] = true; } });
             th.start(); ts.add(th);
         }

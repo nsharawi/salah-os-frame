@@ -57,6 +57,7 @@ class CastOut implements SpeakerOut {
     }
     private static volatile long lastMid;   /* when a sound last carried on over a new link (resumeMid) */
     private static final long SCREEN_GRACE = 6000;   /* ms after a sound ends before a display is let go */
+    private static final long WORDS_GRACE = 10000;   /* the same on our own player: a dhikr lasts a second or two, its words stay to be read (Dean, 21 Dec 2026) */
     private static final String NS_CONN = "urn:x-cast:com.google.cast.tp.connection";
     private static final String NS_BEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
     private static final String NS_RECV = "urn:x-cast:com.google.cast.receiver";
@@ -159,7 +160,7 @@ class CastOut implements SpeakerOut {
         /* only speakers and displays that play sound: a TV or Chromecast plays too, so all are listed */
         devs.put(d.id, d);
         String picked = prefs.getString("castId", "");
-        if (picked.equals(d.id)) prefs.edit().putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).putBoolean("castGroup", d.group).apply();
+        if (picked.equals(d.id)) prefs.edit().putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).putBoolean("castGroup", d.group).putBoolean("castScreen", d.screen).apply();
     }
 
     /** every id that isn't another kind's (Sonos / DLNA "upnp:", AirPlay "ap:") is a Cast speaker's */
@@ -181,7 +182,7 @@ class CastOut implements SpeakerOut {
     public void pick(String id) {
         Dev d = id == null ? null : devs.get(id);
         SharedPreferences.Editor e = prefs.edit().putString("castId", id == null ? "" : id);
-        if (d != null) e.putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).putBoolean("castGroup", d.group);
+        if (d != null) e.putString("castHost", d.host).putInt("castPort", d.port).putString("castName", d.name).putBoolean("castGroup", d.group).putBoolean("castScreen", d.screen);
         e.apply();
         if (id != null && !id.isEmpty()) scan();
     }
@@ -193,7 +194,7 @@ class CastOut implements SpeakerOut {
         if (!id.equals(prefs.getString("castId", ""))) return null;
         String h = prefs.getString("castHost", "");
         if (h.isEmpty()) return null;
-        d = new Dev(); d.id = id; d.host = h; d.port = prefs.getInt("castPort", 8009); d.name = prefs.getString("castName", ""); d.group = prefs.getBoolean("castGroup", false);
+        d = new Dev(); d.id = id; d.host = h; d.port = prefs.getInt("castPort", 8009); d.name = prefs.getString("castName", ""); d.group = prefs.getBoolean("castGroup", false); d.screen = prefs.getBoolean("castScreen", false);
         return d;
     }
 
@@ -455,17 +456,20 @@ class CastOut implements SpeakerOut {
         private void launch(boolean mute) throws Exception {
             launched = true; launchWait = false;
             if (mute) muteMembers();
-            if (mute) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
+            /* A display draws its volume bar and "Media volume on" over the words at every mute and unmute, so it is never
+               muted for the launch: alone not at all, in a group only the speakers beside it are (muteMembers). */
+            if (mute && !screen()) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
             launchAt = System.currentTimeMillis();
             link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", launchReq = ++req).put("appId", app));
         }
 
         /** gives the speaker its sound back (the chime is over by now), at the wanted volume */
         private void unmute() {
-            if (!muteHeld) return;
+            boolean held; synchronized (mutedLinks) { held = !mutedLinks.isEmpty(); }
+            if (!muteHeld && !held) return;
             long wait = launchAt + CHIME_MS - System.currentTimeMillis();
             if (wait > 0) try { Thread.sleep(wait); } catch (InterruptedException ignored) { }
-            try {
+            if (muteHeld) try {
                 JSONObject v = new JSONObject().put("muted", false);
                 link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", v));
             } catch (Exception ignored) { }
@@ -479,6 +483,7 @@ class CastOut implements SpeakerOut {
             final java.util.List<Thread> ts = new java.util.ArrayList<>();
             StringBuilder ids = new StringBuilder();
             for (final Dev m : members) {
+                if (m.screen) continue;
                 ids.append(m.host).append(':').append(m.port).append(',');
                 Thread t = new Thread(new Runnable() { @Override public void run() {
                     Link l = null;
@@ -523,7 +528,7 @@ class CastOut implements SpeakerOut {
             lv = Math.max(0, Math.min(1, lv));
             if (nowVol >= 0 && Math.abs(lv - nowVol) < VOL_TOL) return;
             volChanged = true; lastSet = System.currentTimeMillis();
-            try { if (link != null) quietLevel(link, lv, muteHeld || wasMuted, ++req); } catch (Exception ignored) { }
+            try { if (link != null) quietLevel(link, lv, muteHeld || wasMuted || screen(), ++req); } catch (Exception ignored) { }
         }
 
         /** the speaker's live slider (Settings): sent as is */
@@ -583,14 +588,14 @@ class CastOut implements SpeakerOut {
 
         void close(final boolean now) {
             if (closed) return; closed = true; alive = false;
-            final Link l = link; final String sid = sessionId; final double b = volChanged && (nowVol < 0 || Math.abs(before - nowVol) >= VOL_TOL) ? before : -1; final boolean mh = muteHeld, om = wasMuted; muteHeld = false; if (mh) prefs.edit().remove("castMutedBy").apply();
+            final Link l = link; final String sid = sessionId; final double b = volChanged && (nowVol < 0 || Math.abs(before - nowVol) >= VOL_TOL) ? before : -1; final boolean mh = muteHeld, sc = screen(), om = wasMuted; muteHeld = false; if (mh) prefs.edit().remove("castMutedBy").apply();
             if (l == null) return;
             new Thread(new Runnable() { @Override public void run() {
                 try {
                     if (sid != null) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "STOP").put("requestId", 99999).put("sessionId", sid));
-                    if (b >= 0) quietLevel(l, b, mh || om, 99998);   /* the speaker's own level back, before an unmute (no tone) */
+                    if (b >= 0) quietLevel(l, b, mh || om || sc, 99998);   /* the speaker's own level back, before an unmute (no tone) */
                     if (mh) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99997).put("volume", new JSONObject().put("muted", false)));   /* never leave it muted */
-                    if (mh) unmuteMembers();
+                    unmuteMembers();
                 } catch (Exception ignored) { }
                 l.close();
             } }, "cast-close").start();
@@ -621,7 +626,7 @@ class CastOut implements SpeakerOut {
                        Never while the speaker itself still plays: it may have moved on to the queued next ayah or surah
                        before the page has taken it over (the Quran), which only the speaker's own state shows. */
                     else if (("ended".equals(st) || "error".equals(st)) && !"playing".equals(rs) && !"buffering".equals(rs) && !"paused".equals(rs)
-                             && now - quietSince > SCREEN_GRACE && screen()) { Log.i(TAG, "screen: closing now"); break; }
+                             && now - quietSince > (APP.equals(app) ? SCREEN_GRACE : WORDS_GRACE) && screen()) { Log.i(TAG, "screen: closing now"); break; }
                     String[] m = link.read();
                     if (m == null) { if (transport != null && mediaSession >= 0 && "playing".equals(st)) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req)); continue; }
                     JSONObject j; try { j = new JSONObject(m[2]); } catch (Exception e) { continue; }

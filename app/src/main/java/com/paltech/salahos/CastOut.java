@@ -363,6 +363,19 @@ class CastOut implements SpeakerOut {
         l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", rq + 50001).put("volume", new JSONObject().put("muted", false)));
     }
 
+    /** the speaker's own volume {level, muted}, or null when it doesn't say */
+    static JSONObject volOf(Link l) throws Exception {
+        l.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", 1));
+        for (int i = 0; i < 3; i++) {
+            String[] r = l.read(); if (r == null) return null;
+            JSONObject j = new JSONObject(r[2]);
+            if (!"RECEIVER_STATUS".equals(j.optString("type"))) continue;
+            JSONObject st = j.optJSONObject("status");
+            return st == null ? null : st.optJSONObject("volume");
+        }
+        return null;
+    }
+
     private final class Conn implements Runnable {
         final Dev dev; final String id; volatile String app; volatile JSONObject look;
         volatile boolean alive = true, closed;
@@ -390,6 +403,8 @@ class CastOut implements SpeakerOut {
            own link (the group's mute doesn't reach the chime). Members come from the group's multizone status. */
         boolean mzAsked, mzDone, launchWait; final java.util.List<Dev> members = new java.util.ArrayList<>();
         final java.util.List<Link> mutedLinks = new java.util.ArrayList<>();
+        /* each group member's own level before our sound (restoreMembers) */
+        final Map<Dev, Double> ownLevel = new ConcurrentHashMap<>();
         int req = 10; long quietSince = 0;
         boolean screen() { if (dev.screen) return true; for (Dev m : members) if (m.screen) return true; return false; }
         final Object ready = new Object();
@@ -459,6 +474,8 @@ class CastOut implements SpeakerOut {
             /* A display draws its volume bar and "Media volume on" over the words at every mute and unmute, so it is never
                muted for the launch: alone not at all, in a group only the speakers beside it are (muteMembers). */
             if (mute && !screen()) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
+            /* a display on its own takes the level now, so its volume bar is gone by the time the words show (Dean, 21 Dec 2026) */
+            if (dev.screen && !dev.group && wantVol >= 0 && volDone) quietVol(wantVol / 100.0);
             launchAt = System.currentTimeMillis();
             link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", launchReq = ++req).put("appId", app));
         }
@@ -477,28 +494,22 @@ class CastOut implements SpeakerOut {
             muteHeld = false; prefs.edit().remove("castMutedBy").apply();
         }
 
-        /** mutes every member of a group that isn't muted already (the owner's own mute is left alone); up to ~1.5 s */
+        /** notes every group member's own level, and mutes the ones that aren't displays or muted already (the owner's own
+            mute is left alone); up to ~1.5 s */
         private void muteMembers() {
             if (members.isEmpty()) return;
             final java.util.List<Thread> ts = new java.util.ArrayList<>();
             StringBuilder ids = new StringBuilder();
             for (final Dev m : members) {
-                if (m.screen) continue;
-                ids.append(m.host).append(':').append(m.port).append(',');
+                if (!m.screen) ids.append(m.host).append(':').append(m.port).append(',');
                 Thread t = new Thread(new Runnable() { @Override public void run() {
                     Link l = null;
                     try {
                         l = new Link(m);
-                        l.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", 1));
-                        boolean ownMute = false;
-                        for (int i = 0; i < 3; i++) {
-                            String[] r = l.read(); if (r == null) break;
-                            JSONObject j = new JSONObject(r[2]);
-                            if (!"RECEIVER_STATUS".equals(j.optString("type"))) continue;
-                            JSONObject st = j.optJSONObject("status"); JSONObject v = st == null ? null : st.optJSONObject("volume");
-                            ownMute = v != null && v.optBoolean("muted", false); break;
-                        }
-                        if (ownMute) { l.close(); return; }
+                        JSONObject v = volOf(l);
+                        if (v != null && v.has("level") && !volChanged) ownLevel.put(m, v.optDouble("level"));
+                        boolean ownMute = v != null && v.optBoolean("muted", false);
+                        if (ownMute || m.screen) { l.close(); return; }
                         l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 2).put("volume", new JSONObject().put("muted", true)));
                         synchronized (mutedLinks) { mutedLinks.add(l); }
                     } catch (Exception e) { Log.w(TAG, "member mute " + m.name, e); if (l != null) l.close(); }
@@ -507,6 +518,26 @@ class CastOut implements SpeakerOut {
             }
             prefs.edit().putString("castMutedMembers", ids.toString()).apply();
             long end = System.currentTimeMillis() + 1500;
+            for (Thread t : ts) try { t.join(Math.max(1, end - System.currentTimeMillis())); } catch (InterruptedException ignored) { }
+        }
+
+        /** puts each group member back at its own level. The group's level alone isn't enough: Google shares a change out
+            between the speakers, so putting the group back left each one a little off (22% became 27%, 100% became 94%;
+            bench, 21 Dec 2026). */
+        private void restoreMembers() {
+            final java.util.List<Thread> ts = new java.util.ArrayList<>();
+            for (final Map.Entry<Dev, Double> e : ownLevel.entrySet()) {
+                Thread t = new Thread(new Runnable() { @Override public void run() {
+                    Dev m = e.getKey(); double lv = e.getValue();
+                    try (Link l = new Link(m)) {
+                        JSONObject v = volOf(l);
+                        if (v != null && Math.abs(v.optDouble("level", -1) - lv) < 0.005) return;
+                        quietLevel(l, lv, m.screen || (v != null && v.optBoolean("muted", false)), 5);
+                    } catch (Exception x) { Log.w(TAG, "member level " + m.name, x); }
+                } }, "cast-level");
+                ts.add(t); t.start();
+            }
+            long end = System.currentTimeMillis() + 3000;
             for (Thread t : ts) try { t.join(Math.max(1, end - System.currentTimeMillis())); } catch (InterruptedException ignored) { }
         }
 
@@ -593,8 +624,9 @@ class CastOut implements SpeakerOut {
             new Thread(new Runnable() { @Override public void run() {
                 try {
                     if (sid != null) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "STOP").put("requestId", 99999).put("sessionId", sid));
-                    if (b >= 0) quietLevel(l, b, mh || om || sc, 99998);   /* the speaker's own level back, before an unmute (no tone) */
+                    if (b >= 0 && (members.isEmpty() || ownLevel.size() < members.size())) quietLevel(l, b, mh || om || sc, 99998);   /* the speaker's own level back, before an unmute (no tone) */
                     if (mh) l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 99997).put("volume", new JSONObject().put("muted", false)));   /* never leave it muted */
+                    if (volChanged) restoreMembers();
                     unmuteMembers();
                 } catch (Exception ignored) { }
                 l.close();

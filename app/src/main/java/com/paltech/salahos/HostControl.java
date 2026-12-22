@@ -408,6 +408,10 @@ public class HostControl {
         return cast.play(id, url, title, vol, 0, "");
     }
 
+    /** The next castPlay's words and player: {app, ar, en, dark} (CastOut.look; other kinds of speaker ignore it). */
+    @JavascriptInterface
+    public void castLook(String json) { if (trusted) cast.cast.look(json); }
+
     /** castPlay, from start (s), with the sound that follows (next, or "") queued on the speaker so it starts with no gap. */
     @JavascriptInterface
     public int castPlay2(String id, String url, String title, int vol, double start, String next) {

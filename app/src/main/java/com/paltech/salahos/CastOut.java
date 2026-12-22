@@ -42,6 +42,19 @@ class CastOut implements SpeakerOut {
     private static final String TAG = "SalahCast";
     private static final String TYPE = "_googlecast._tcp";
     private static final String APP = "CC1AD845";   /* Default Media Receiver */
+    /* Our own player (salah-os cast.html), which shows the words of the sound on a Nest Hub (Dean, Dec 2026). The page
+       names it, with the words, before each sound (look). A speaker that refuses to launch it (not published yet and
+       not one of our test devices) gets Google's player for the rest of the run. */
+    private volatile JSONObject look;
+    private final java.util.Set<String> noOwn = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+
+    /** {app, ar, en, dark, adhan} for the next play(); null or bad JSON = Google's player */
+    void look(String json) { try { look = json == null ? null : new JSONObject(json); } catch (Exception e) { look = null; } }
+
+    private String appFor(String id, JSONObject k) {
+        String a = k == null ? "" : k.optString("app");
+        return a.matches("[0-9A-F]{8}") && !noOwn.contains(id) ? a : APP;
+    }
     private static volatile long lastMid;   /* when a sound last carried on over a new link (resumeMid) */
     private static final long SCREEN_GRACE = 6000;   /* ms after a sound ends before a display is let go */
     private static final String NS_CONN = "urn:x-cast:com.google.cast.tp.connection";
@@ -202,16 +215,17 @@ class CastOut implements SpeakerOut {
     public int play(final String id, final String url, final String title, final int vol, final double start, final String next) {
         scan();
         final int t = ++tok;
+        final JSONObject k = look; look = null;
         Conn c0 = conn;
-        if (c0 != null && c0.usable() && c0.dev.id.equals(id)) c0.expect(t, url, start);
+        if (c0 != null && c0.usable() && c0.dev.id.equals(id) && c0.app.equals(appFor(id, k))) c0.expect(t, url, start);
         else {
             Conn l0 = leaving; leaving = null; if (l0 != null && l0 != c0) l0.close(true);
             /* another speaker: the one playing now carries on until the new one plays (Play on changed mid-sound) */
             if (c0 != null && !c0.closed && "playing".equals(c0.st)) { leaving = c0; leaveBy = System.currentTimeMillis() + 15000; }
             else if (c0 != null) c0.close(true);
-            Conn n = new Conn(id); n.expect(t, url, start); conn = n;
+            Conn n = new Conn(id, k); n.expect(t, url, start); conn = n;
         }
-        work.execute(new Runnable() { @Override public void run() { Conn c = conn; if (c != null) c.load(t, url, title, vol, start, next); } });
+        work.execute(new Runnable() { @Override public void run() { Conn c = conn; if (c != null) c.look = k; if (c != null) c.load(t, url, title, vol, start, next); } });
         return t;
     }
 
@@ -344,7 +358,7 @@ class CastOut implements SpeakerOut {
     }
 
     private final class Conn implements Runnable {
-        final Dev dev; final String id;
+        final Dev dev; final String id; volatile String app; volatile JSONObject look;
         volatile boolean alive = true, closed;
         volatile int tok; volatile String url = "", st = "connecting";
         volatile double pos, dur, rate = 1; volatile long posAt;
@@ -374,7 +388,7 @@ class CastOut implements SpeakerOut {
         boolean screen() { if (dev.screen) return true; for (Dev m : members) if (m.screen) return true; return false; }
         final Object ready = new Object();
 
-        Conn(String i) { id = i; Dev d = where(i); dev = d != null ? d : new Dev(); if (d == null) dev.id = i; new Thread(this, "cast-conn").start(); }
+        Conn(String i, JSONObject k) { id = i; look = k; app = appFor(i, k); Dev d = where(i); dev = d != null ? d : new Dev(); if (d == null) dev.id = i; new Thread(this, "cast-conn").start(); }
 
         /** the page's newest sound; until the speaker says otherwise it is connecting */
         void expect(int t, String u, double start) {
@@ -404,7 +418,7 @@ class CastOut implements SpeakerOut {
             Conn cur = conn;
             if (retried || played || lt < 0 || lt != CastOut.this.tok || (cur != this && cur != null)) return false;
             retried = true;
-            final Conn n = new Conn(id); n.retried = true; n.expect(lt, lu, lstart); conn = n;
+            final Conn n = new Conn(id, look); n.retried = true; n.expect(lt, lu, lstart); conn = n;
             final int t = lt; final String u = lu, ti = ltitle, nx = lnext; final int v = lvol; final double s0 = lstart;
             work.execute(new Runnable() { @Override public void run() { n.load(t, u, ti, v, s0, nx); } });
             Log.i(TAG, "retry on a new link");
@@ -423,7 +437,7 @@ class CastOut implements SpeakerOut {
             if (!played || lt < 0 || lt != CastOut.this.tok || (cur != this && cur != null) || now - lastMid < 20000) return false;
             lastMid = now;
             final double at = Math.max(0, pos + ("playing".equals(st) ? (now - posAt) / 1000.0 * rate : 0));
-            final Conn n = new Conn(id); n.played = true; n.expect(lt, lu, at); n.st = "buffering"; conn = n;
+            final Conn n = new Conn(id, look); n.played = true; n.expect(lt, lu, at); n.st = "buffering"; conn = n;
             final int t = lt; final String u = lu, ti = ltitle, nx = lnext; final int v = lvol;
             work.execute(new Runnable() { @Override public void run() { n.load(t, u, ti, v, at, nx); n.played = true; } });
             Log.i(TAG, "resumed on a new link at " + Math.round(at) + " s");
@@ -438,7 +452,7 @@ class CastOut implements SpeakerOut {
             if (mute) muteMembers();
             if (mute) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
             launchAt = System.currentTimeMillis();
-            link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", launchReq = ++req).put("appId", APP));
+            link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", launchReq = ++req).put("appId", app));
         }
 
         /** gives the speaker its sound back (the chime is over by now), at the wanted volume */
@@ -528,6 +542,8 @@ class CastOut implements SpeakerOut {
         private JSONObject item(String u, String title, double start) throws Exception {
             JSONObject media = new JSONObject().put("contentId", u).put("contentType", "audio/mpeg").put("streamType", "BUFFERED")
                 .put("metadata", new JSONObject().put("metadataType", 3).put("title", title == null || title.isEmpty() ? "Salah OS" : title).put("artist", "Salah OS"));
+            JSONObject k = look;
+            if (k != null && !APP.equals(app)) media.put("customData", k);   /* the words, and for the adhan the frame's own adhan screen */
             JSONObject it = new JSONObject().put("media", media).put("autoplay", true).put("preloadTime", 8);
             if (start > 0) it.put("startTime", start);
             return it;
@@ -619,7 +635,7 @@ class CastOut implements SpeakerOut {
                         boolean ours = false;
                         if (apps != null) for (int k = 0; k < apps.length(); k++) {
                             JSONObject a = apps.getJSONObject(k);
-                            if (!APP.equals(a.optString("appId"))) continue;
+                            if (!app.equals(a.optString("appId"))) continue;
                             ours = true;
                             if (transport == null) {
                                 transport = a.optString("transportId"); sessionId = a.optString("sessionId");
@@ -687,6 +703,13 @@ class CastOut implements SpeakerOut {
                         if ("INVALID_MEDIA_SESSION_ID".equals(j.optString("reason"))) {
                             if (rq == lastCmdReq && lastCmd != null) { resend = lastCmd; lastCmd = null; }
                             link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req));
+                            continue;
+                        }
+                        if (!APP.equals(app) && transport == null && ("LAUNCH_ERROR".equals(type) || rq == launchReq)) {
+                            Log.i(TAG, "own player refused (" + j.optString("reason") + "): Google's instead");
+                            noOwn.add(id); app = APP;
+                            launchAt = System.currentTimeMillis();
+                            link.send("receiver-0", NS_RECV, new JSONObject().put("type", "LAUNCH").put("requestId", launchReq = ++req).put("appId", app));
                             continue;
                         }
                         boolean fatal = !"INVALID_REQUEST".equals(type) || rq == loadReq || rq == launchReq;

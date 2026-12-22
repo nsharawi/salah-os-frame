@@ -280,8 +280,12 @@ class CastOut implements SpeakerOut {
     private void unmuteAt(final String host, final int port) {
         new Thread(new Runnable() { @Override public void run() {
             Dev d = new Dev(); d.host = host; d.port = port;
-            try (Link l = new Link(d)) { l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 4).put("volume", new JSONObject().put("muted", false))); }
-            catch (Exception e) { Log.w(TAG, "unmute " + host, e); }
+            for (int i = 0; i < 3; i++) {
+                try (Link l = new Link(d)) { if (unmuteNow(l)) return; }
+                catch (Exception e) { Log.w(TAG, "unmute " + host, e); }
+                try { Thread.sleep(500); } catch (InterruptedException ignored) { }
+            }
+            Log.w(TAG, "still muted: " + host);
         } }, "cast-unmute").start();
     }
 
@@ -363,6 +367,21 @@ class CastOut implements SpeakerOut {
         l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", rq + 50001).put("volume", new JSONObject().put("muted", false)));
     }
 
+    /** Gives a speaker its sound back and waits for its answer. Closing a link with answers still unread resets it, and
+        the speaker then drops the order: on a group both Minis stayed muted after a dhikr (bench, 21 Dec 2026). */
+    static boolean unmuteNow(Link l) throws Exception {
+        final int rq = 7001;
+        l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", rq).put("volume", new JSONObject().put("muted", false)));
+        for (long end = System.currentTimeMillis() + 2000; System.currentTimeMillis() < end; ) {
+            String[] r = l.read(); if (r == null) continue;
+            JSONObject j = new JSONObject(r[2]);
+            if (j.optInt("requestId") != rq || !"RECEIVER_STATUS".equals(j.optString("type"))) continue;
+            JSONObject st = j.optJSONObject("status"), v = st == null ? null : st.optJSONObject("volume");
+            return v != null && !v.optBoolean("muted", false);
+        }
+        return false;
+    }
+
     /** the speaker's own volume {level, muted}, or null when it doesn't say */
     static JSONObject volOf(Link l) throws Exception {
         l.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", 1));
@@ -401,7 +420,7 @@ class CastOut implements SpeakerOut {
         volatile boolean muteHeld; boolean wasMuted, launched; long launchAt, linkAt;
         /* A group launches the app on every speaker in it and each one chimes, so each member is muted too, over its
            own link (the group's mute doesn't reach the chime). Members come from the group's multizone status. */
-        boolean mzAsked, mzDone, launchWait; final java.util.List<Dev> members = new java.util.ArrayList<>();
+        boolean mzAsked, mzDone, launchWait, gaveBack; final java.util.List<Dev> members = new java.util.ArrayList<>();
         final java.util.List<Link> mutedLinks = new java.util.ArrayList<>();
         /* each group member's own level before our sound (restoreMembers) */
         final Map<Dev, Double> ownLevel = new ConcurrentHashMap<>();
@@ -500,6 +519,7 @@ class CastOut implements SpeakerOut {
             if (members.isEmpty()) return;
             final java.util.List<Thread> ts = new java.util.ArrayList<>();
             StringBuilder ids = new StringBuilder();
+            synchronized (mutedLinks) { gaveBack = false; }
             for (final Dev m : members) {
                 if (!m.screen) ids.append(m.host).append(':').append(m.port).append(',');
                 Thread t = new Thread(new Runnable() { @Override public void run() {
@@ -511,7 +531,8 @@ class CastOut implements SpeakerOut {
                         boolean ownMute = v != null && v.optBoolean("muted", false);
                         if (ownMute || m.screen) { l.close(); return; }
                         l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 2).put("volume", new JSONObject().put("muted", true)));
-                        synchronized (mutedLinks) { mutedLinks.add(l); }
+                        boolean late; synchronized (mutedLinks) { late = gaveBack; if (!late) mutedLinks.add(l); }
+                        if (late) { l.close(); unmuteAt(m.host, m.port); }   /* the sound has started already */
                     } catch (Exception e) { Log.w(TAG, "member mute " + m.name, e); if (l != null) l.close(); }
                 } }, "cast-mute");
                 ts.add(t); t.start();
@@ -532,7 +553,9 @@ class CastOut implements SpeakerOut {
                     try (Link l = new Link(m)) {
                         JSONObject v = volOf(l);
                         if (v != null && Math.abs(v.optDouble("level", -1) - lv) < 0.005) return;
-                        quietLevel(l, lv, m.screen || (v != null && v.optBoolean("muted", false)), 5);
+                        boolean own = v != null && v.optBoolean("muted", false);
+                        quietLevel(l, lv, m.screen || own, 5);
+                        if (own || m.screen) volOf(l); else if (!unmuteNow(l)) unmuteAt(m.host, m.port);   /* read its answer before the link closes */
                     } catch (Exception x) { Log.w(TAG, "member level " + m.name, x); }
                 } }, "cast-level");
                 ts.add(t); t.start();
@@ -544,13 +567,14 @@ class CastOut implements SpeakerOut {
         /** gives every muted member its sound back and lets their links go */
         private void unmuteMembers() {
             final java.util.List<Link> ls;
-            synchronized (mutedLinks) { ls = new java.util.ArrayList<>(mutedLinks); mutedLinks.clear(); }
+            synchronized (mutedLinks) { ls = new java.util.ArrayList<>(mutedLinks); mutedLinks.clear(); gaveBack = true; }
             if (ls.isEmpty() && members.isEmpty()) return;
-            for (Link l : ls) {
-                try { l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 3).put("volume", new JSONObject().put("muted", false))); }
-                catch (Exception e) { Log.w(TAG, "member unmute", e); unmuteAt(l.host, l.port); }
+            for (final Link l : ls) new Thread(new Runnable() { @Override public void run() {
+                boolean ok = false;
+                try { ok = unmuteNow(l); } catch (Exception e) { Log.w(TAG, "member unmute", e); }
                 l.close();
-            }
+                if (!ok) unmuteAt(l.host, l.port);
+            } }, "cast-unmute").start();
             prefs.edit().remove("castMutedMembers").apply();
         }
 

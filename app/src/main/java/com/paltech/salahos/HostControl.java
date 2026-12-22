@@ -408,6 +408,10 @@ public class HostControl {
         return cast.play(id, url, title, vol, 0, "");
     }
 
+    /** The next castPlay's words and player: {app, ar, en, dark} (CastOut.look; other kinds of speaker ignore it). */
+    @JavascriptInterface
+    public void castLook(String json) { if (trusted) cast.cast.look(json); }
+
     /** castPlay, from start (s), with the sound that follows (next, or "") queued on the speaker so it starts with no gap. */
     @JavascriptInterface
     public int castPlay2(String id, String url, String title, int vol, double start, String next) {
@@ -503,7 +507,8 @@ public class HostControl {
     public void tvKey(final String k) {
         if (!trusted) return;
         final int code = "play".equals(k) ? TvOut.KEY_PLAY : TvOut.KEY_PAUSE;
-        new Thread(() -> tv.key(code)).start();
+        final String on = cast.cast.liveHost();
+        new Thread(() -> tv.key(code, on)).start();
     }
 
     /* ---- Remote support's live screen (js/support.js). The page calls these only in a session the owner allowed. ---- */

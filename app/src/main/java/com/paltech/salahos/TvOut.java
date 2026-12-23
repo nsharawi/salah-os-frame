@@ -50,6 +50,8 @@ import javax.security.auth.x500.X500Principal;
  *   then trusts this frame's certificate, which lives in the Android keystore and never leaves the frame.
  * - Remote (port 6466, the same TLS): after the TV's hello (configure, set active) a key press is one message:
  *   MEDIA_PAUSE, or MEDIA_PLAY to carry on afterwards. The link stays open (pings answered) a few minutes, then closes.
+ *   A key press wakes a sleeping TV (seen in a Google TV Streamer's own log, Dec 2026), so none is sent unless the TV
+ *   says it is on: it does as the link opens and again on every change (remote_start).
  * Messages are protobufs, encoded here by hand (as in CastOut), each with its length as a varint in front.
  */
 class TvOut {
@@ -386,7 +388,7 @@ class TvOut {
 
     /* ---------------- remote (port 6466), one link per Google TV ---------------- */
 
-    private static final class Link { SSLSocket s; volatile boolean active; Runnable idle; }
+    private static final class Link { SSLSocket s; volatile boolean active; volatile Boolean on; /* the TV's word; null = not said yet */ Runnable idle; }
     private final Map<String, Link> links = new ConcurrentHashMap<>();
 
     void closeRemote(String host) {
@@ -431,6 +433,9 @@ class TvOut {
                 } else if (m.containsKey(2)) {   /* remote_set_active */
                     synchronized (l) { send(out, msg(2, msg(1, 622))); }
                     l.active = true;
+                } else if (m.containsKey(40)) {   /* remote_start: is the TV on (a false is left out of the message) */
+                    Object v = m.get(40) instanceof byte[] ? parse((byte[]) m.get(40)).get(1) : null;
+                    l.on = v instanceof Long && (Long) v != 0;
                 } else if (m.containsKey(8)) {   /* ping: answer with its number */
                     Map<Integer, Object> p = parse((byte[]) m.get(8));
                     Object v = p.get(1);
@@ -443,7 +448,8 @@ class TvOut {
         }
     }
 
-    /* TVs the adhan itself was cast to: a pause there would stop the adhan, so it isn't sent, nor the play after it */
+    /* TVs that got no pause, so get no play after it: the one the adhan itself was cast to (a pause would stop the adhan),
+       and any that was off */
     private final java.util.Set<String> spared = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
 
     /** One key press (KEY_PAUSE or KEY_PLAY) on every paired TV that is switched on, all at once, but the one at castHost
@@ -476,6 +482,13 @@ class TvOut {
         Link l = ready(host);
         if (l == null) return false;
         try {
+            for (int i = 0; i < 30 && l.on == null; i++) Thread.sleep(100);
+            if (!Boolean.TRUE.equals(l.on)) {   /* off, or it didn't say: a key would turn it on. Nor a play after a pause that wasn't sent */
+                Log.i(TAG, id + (l.on == null ? " didn't say if it is on" : " is off") + ": no key");
+                if (code == KEY_PAUSE) spared.add(id);
+                closeRemote(host);
+                return false;
+            }
             synchronized (l) { send(l.s.getOutputStream(), msg(10, msg(1, code, 2, 3))); }   /* direction SHORT */
             Log.i(TAG, "key " + code + " to " + id);
             if (l.idle != null) h.removeCallbacks(l.idle);

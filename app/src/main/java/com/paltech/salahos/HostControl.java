@@ -331,7 +331,7 @@ public class HostControl {
         return true;
     }
 
-    private boolean writeBackLight(boolean on) {
+    boolean writeBackLight(boolean on) {
         if (!BACK_LIGHT.exists()) return false;
         try (FileOutputStream out = new FileOutputStream(BACK_LIGHT)) {
             out.write(on ? '1' : '0'); out.flush();
@@ -437,6 +437,9 @@ public class HostControl {
 
     @JavascriptInterface
     public void castStop() { if (trusted) cast.stop(); }
+
+    /** Standby: whatever plays on a speaker ends with the page. */
+    void quiet() { cast.stop(); }
 
     /* ---- Play on a Bluetooth speaker (js/cast.js). Connected, it is the frame's whole sound output. ---- */
 
@@ -556,6 +559,11 @@ public class HostControl {
         new Thread(new Runnable() {
             @Override public void run() {
                 /* Restart and power off say so on screen first, and give it a moment to be seen. */
+                /* The Onn has no battery and its board starts again whenever it has power, so a real power off
+                   ends in a restart (Dean's bench, 23 Dec 2026): there, Power off is a standby. */
+                if ("shutdown".equals(name) && backLight() >= 0 && FrameWifi.isOwner(act)) {
+                    last = "ok"; act.standby(); return;
+                }
                 if ("reboot".equals(name) || "shutdown".equals(name)) {
                     act.showRestarting("shutdown".equals(name) ? MainActivity.POWER_OFF : MainActivity.RESTART);
                     try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
@@ -576,11 +584,37 @@ public class HostControl {
                 }
                 if ("test".equals(name)) last = runShell("echo ok");
                 else if ("reboot".equals(name)) last = fireShell("reboot");
-                else if ("shutdown".equals(name)) last = fireShell("reboot -p");
+                else if ("shutdown".equals(name)) last = powerOff();
                 else last = "error: unknown action";
                 if (last != null && last.startsWith("error")) act.hideRestarting();
             }
         }).start();
+    }
+
+    /** Android lets a device owner restart the frame but not switch it off, so Power off goes over the control
+        channel. A shipping frame keeps that channel closed after setup (USB debugging off), so it is opened just
+        for this; closeSetupChannel closes it at the next start, or here if the frame did not go off. */
+    private String powerOff() {
+        if (!readyWithin(4000)) {
+            /* USB debugging already on (a bench or serviced frame) but no channel: adbd started before the start-up
+               script set its port, and only reads that when it starts. Off, then on again, starts it afresh. */
+            try {
+                if (android.provider.Settings.Global.getInt(act.getContentResolver(), android.provider.Settings.Global.ADB_ENABLED, 0) == 1) {
+                    ((DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE)).setGlobalSetting(
+                            new ComponentName(act, Admin.class), android.provider.Settings.Global.ADB_ENABLED, "0");
+                    try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
+                    ((DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE)).setGlobalSetting(
+                            new ComponentName(act, Admin.class), android.provider.Settings.Global.ADB_ENABLED, "1");
+                }
+            } catch (Throwable t) { Log.w(TAG, "power off, channel restart: " + t); }
+            if (!openChannelForSetup()) return "error: control channel closed";
+        }
+        String r = fireShell("reboot -p");
+        if (r.startsWith("error")) { closeSetupChannel(act, prefs); return r; }
+        /* It goes off within seconds. Still here after that: say so rather than stay on a black screen. */
+        try { Thread.sleep(25000); } catch (InterruptedException ignored) { }
+        closeSetupChannel(act, prefs);
+        return "error: still on";
     }
 
     /** The apps a Salah OS device never uses (factory tests, phone, clock, gallery and the like). The same list as the
@@ -1615,7 +1649,7 @@ public class HostControl {
             boolean wasOn = android.provider.Settings.Global.getInt(act.getContentResolver(), android.provider.Settings.Global.ADB_ENABLED, 0) == 1;
             dpm.setGlobalSetting(new ComponentName(act, Admin.class), android.provider.Settings.Global.ADB_ENABLED, "1");
             if (!wasOn) prefs.edit().putBoolean("setup_channel", true).commit();
-            Log.i(TAG, "control channel opened for first setup");
+            Log.i(TAG, "control channel opened");
             /* Up to about a minute: right after a reset the frame's own start-up script may still be adding the app's
                key to the ones the channel trusts. */
             for (int i = 0; i < 12; i++) {

@@ -1,6 +1,6 @@
 {
  "en": [
-  "Power off in the Power menu now switches the device off.",
+  "Power off in the Power menu now switches the device off. To turn an Onn frame on again, press the button on the back.",
   "A Nest Hub in a Google speaker group no longer chimes before each sound from the device.",
   "A Google Nest Hub, Chromecast or Google TV picked under Play on now shows Salah OS's own screen: the prayer name during the adhan, and on a Nest Hub the words of each dhikr.",
   "Every speaker in a Google speaker group returns to its own volume after each sound.",
@@ -41,7 +41,7 @@
   "The frame turns its Wi-Fi back on after setup, so it never gets stuck on Let’s get you connected."
  ],
  "ar": [
-  "أصبح خيار إيقاف التشغيل في قائمة الطاقة يوقف تشغيل الجهاز.",
+  "أصبح خيار إيقاف التشغيل في قائمة الطاقة يوقف تشغيل الجهاز. لتشغيل جهاز Onn مجددًا، يُرجى الضغط على الزر الخلفي.",
   "لم تعد شاشة Nest Hub ضمن مجموعة سماعات Google تُصدر نغمة قبل كل صوت من الجهاز.",
   "عند اختيار Google Nest Hub أو Chromecast أو Google TV في «التشغيل على»، تظهر الآن شاشة Salah OS: اسم الصلاة أثناء الأذان، وكلمات الذكر على Nest Hub.",
   "تعود كل سماعة في مجموعة سماعات Google إلى مستوى صوتها بعد كل صوت.",

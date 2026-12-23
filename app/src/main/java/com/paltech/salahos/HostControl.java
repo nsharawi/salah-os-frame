@@ -331,7 +331,7 @@ public class HostControl {
         return true;
     }
 
-    private boolean writeBackLight(boolean on) {
+    boolean writeBackLight(boolean on) {
         if (!BACK_LIGHT.exists()) return false;
         try (FileOutputStream out = new FileOutputStream(BACK_LIGHT)) {
             out.write(on ? '1' : '0'); out.flush();
@@ -437,6 +437,9 @@ public class HostControl {
 
     @JavascriptInterface
     public void castStop() { if (trusted) cast.stop(); }
+
+    /** Standby: whatever plays on a speaker ends with the page. */
+    void quiet() { cast.stop(); }
 
     /* ---- Play on a Bluetooth speaker (js/cast.js). Connected, it is the frame's whole sound output. ---- */
 
@@ -556,6 +559,11 @@ public class HostControl {
         new Thread(new Runnable() {
             @Override public void run() {
                 /* Restart and power off say so on screen first, and give it a moment to be seen. */
+                /* The Onn has no battery and its board starts again whenever it has power, so a real power off
+                   ends in a restart (Dean's bench, 23 Dec 2026): there, Power off is a standby. */
+                if ("shutdown".equals(name) && backLight() >= 0 && FrameWifi.isOwner(act)) {
+                    last = "ok"; act.standby(); return;
+                }
                 if ("reboot".equals(name) || "shutdown".equals(name)) {
                     act.showRestarting("shutdown".equals(name) ? MainActivity.POWER_OFF : MainActivity.RESTART);
                     try { Thread.sleep(1200); } catch (InterruptedException ignored) { }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Salah OS: prefer the Salah OS WebView (in /product); keep the stock one as the fallback. -->
+<webviewproviders>
+    <webviewprovider description="Salah OS WebView" packageName="com.salahos.webview" availableByDefault="true">
+    </webviewprovider>
+    <webviewprovider description="Android WebView" packageName="com.android.webview" availableByDefault="true">
+    </webviewprovider>
+</webviewproviders>

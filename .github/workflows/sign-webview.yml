@@ -1,0 +1,77 @@
+# Builds and signs the Salah OS WebView for the Onn's product image, with the Salah OS WebView key (repository secrets
+# SALAHOS_WEBVIEW_KEYSTORE_B64, SALAHOS_WEBVIEW_KEY_PASS, SALAHOS_WEBVIEW_KEY_ALIAS). Run it by hand from Actions.
+#  1. fetches LineageOS's 32-bit prebuilt WebView by its Git LFS checksum (nothing else is accepted)
+#  2. renames it to com.salahos.webview (webview/rename_webview.py)
+#  3. builds the overlay that makes Android use it (webview/overlay)
+#  4. signs both (webview/SalahSign.java on Google's apksig) and checks them
+# The signed APKs come out as the workflow artifact "salahos-webview-<version>". The key and password never leave the
+# secrets; this workflow prints neither.
+name: Sign Salah OS WebView
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'LineageOS WebView version', default: '159.0.8154.80' }
+      lfs_oid: { description: 'sha256 of LineageOS webview.apk (its LFS pointer oid)', default: '4f37e021ad4e3e193a108a2f19e76f7258731c93dcc400477f2ff61739a78eb1' }
+      lfs_size: { description: 'size of LineageOS webview.apk in bytes', default: '98156871' }
+  # Also runs on pushes to a webview-signing branch (a manual workflow only shows in Actions once it is on main).
+  push:
+    branches: ['claude/webview-signing-*']
+    paths: ['webview/**', '.github/workflows/sign-webview.yml']
+permissions:
+  contents: read
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Fetch LineageOS WebView ${{ inputs.version || '159.0.8154.80' }}
+        env: { OID: "${{ inputs.lfs_oid || '4f37e021ad4e3e193a108a2f19e76f7258731c93dcc400477f2ff61739a78eb1' }}", SIZE: "${{ inputs.lfs_size || '98156871' }}" }
+        run: |
+          set -euo pipefail
+          LFS=https://review.lineageos.org/LineageOS/android_external_chromium-webview_prebuilt_arm.git/info/lfs/objects/batch
+          HREF=$(curl -sfS -X POST "$LFS" -H 'Accept: application/vnd.git-lfs+json' -H 'Content-Type: application/vnd.git-lfs+json' \
+            -d "{\"operation\":\"download\",\"transfers\":[\"basic\"],\"objects\":[{\"oid\":\"$OID\",\"size\":$SIZE}]}" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["objects"][0]["actions"]["download"]["href"])')
+          curl -sfSL -o lineage-webview.apk "$HREF"
+          echo "$OID  lineage-webview.apk" | sha256sum -c -
+      - name: Rename to com.salahos.webview
+        run: python3 webview/rename_webview.py lineage-webview.apk webview-unsigned.apk
+      - name: Build the overlay
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          PJ=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)/android.jar
+          echo "aapt2 from $BT, linking against $PJ"
+          "$BT/aapt2" compile -o overlay-res.zip --dir webview/overlay/res
+          "$BT/aapt2" link -o overlay-unsigned.apk -I "$PJ" --manifest webview/overlay/AndroidManifest.xml overlay-res.zip --no-auto-version
+          "$BT/aapt2" dump xmltree --file res/xml/config_webview_packages.xml overlay-unsigned.apk
+      - name: Sign and check
+        env:
+          KS_B64: ${{ secrets.SALAHOS_WEBVIEW_KEYSTORE_B64 }}
+          SALAHOS_WEBVIEW_KEY_PASS: ${{ secrets.SALAHOS_WEBVIEW_KEY_PASS }}
+          KS_ALIAS: ${{ secrets.SALAHOS_WEBVIEW_KEY_ALIAS }}
+          VER: ${{ inputs.version || '159.0.8154.80' }}
+        run: |
+          set -euo pipefail
+          [ -n "$KS_B64" ] && [ -n "$SALAHOS_WEBVIEW_KEY_PASS" ] || { echo "the SALAHOS_WEBVIEW_* secrets are not set"; exit 1; }
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/salahos-webview.jks"
+          J=apksig-9.5.3.jar
+          curl -sfSL -o $J https://dl.google.com/android/maven2/com/android/tools/build/apksig/9.5.3/apksig-9.5.3.jar
+          echo "4b5fb2950c949258167c18b868e66d7a6f49ec3a  $J" | sha1sum -c -
+          javac -cp $J -d . webview/SalahSign.java
+          mkdir -p out
+          java -cp $J:. SalahSign sign "$RUNNER_TEMP/salahos-webview.jks" env:SALAHOS_WEBVIEW_KEY_PASS "${KS_ALIAS:-salahos-webview}" webview-unsigned.apk "out/SalahOSWebView-$VER.apk"
+          java -cp $J:. SalahSign sign "$RUNNER_TEMP/salahos-webview.jks" env:SALAHOS_WEBVIEW_KEY_PASS "${KS_ALIAS:-salahos-webview}" overlay-unsigned.apk out/SalahOSWebViewOverlay.apk
+          rm -f "$RUNNER_TEMP/salahos-webview.jks"
+          for f in out/*.apk; do java -cp $J:. SalahSign verify "$f"; done
+          python3 webview/zipalign_check.py "out/SalahOSWebView-$VER.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "out/SalahOSWebView-$VER.apk" | grep -E "^package|native-code"
+          (cd out && sha256sum *.apk | tee SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: salahos-webview-${{ inputs.version || '159.0.8154.80' }}
+          path: out/
+          if-no-files-found: error

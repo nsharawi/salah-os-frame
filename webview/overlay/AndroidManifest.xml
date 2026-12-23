@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.paltech.salahos.overlay.webview" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33"/>
+    <application android:hasCode="false"/>
+    <overlay android:targetPackage="android" android:isStatic="true" android:priority="2"/>
+</manifest>

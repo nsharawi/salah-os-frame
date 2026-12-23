@@ -408,11 +408,14 @@ public class MainActivity extends Activity {
            mark on the same black that the starting window, the wallpaper and the boot logo show,
            so the moment the app takes over nothing on screen changes. */
         mark = getDrawable(R.drawable.window_logo);
+        /* its own copy: fading it otherwise fades every later one in this process too, and a frame woken from
+           Power off for the second time showed black with no logo (bench Onn, 23 Dec) */
+        if (mark != null) mark = mark.mutate();
         /* Straight after power-on the boot animation hands over to the walk-in page (boot-intro.html), which
            opens on the animation's last frame and holds it until the first page is ready. Its own black is
            the backing then, with no second mark that could show between the two. */
         standby = !afterUpdate && stillOff();
-        boolean cold = !afterUpdate && !standby && SystemClock.elapsedRealtime() < COLD_MS;
+        boolean cold = !afterUpdate && !standby && !woke && SystemClock.elapsedRealtime() < COLD_MS;
         if (mark != null) getWindow().setBackgroundDrawable(mark);
 
         host = new HostControl(this);

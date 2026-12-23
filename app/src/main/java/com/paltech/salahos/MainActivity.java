@@ -417,6 +417,9 @@ public class MainActivity extends Activity {
         standby = !afterUpdate && stillOff();
         boolean cold = !afterUpdate && !standby && !woke && SystemClock.elapsedRealtime() < COLD_MS;
         if (mark != null) getWindow().setBackgroundDrawable(mark);
+        /* Woken by the button: the root's black would hide the window's mark until the page is up, about 4 s that
+           look like a frame that did not hear the button. So the root carries the mark, and the page fades up over it. */
+        if (woke) root.setBackground(getDrawable(R.drawable.window_logo));
 
         host = new HostControl(this);
         host.firstVolume();

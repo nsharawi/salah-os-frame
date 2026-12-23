@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
       ring on black), so the screen never just goes dark. Drawn by the app itself so it shows whatever
       the page is doing. Language as the frame was set up.
     */
-    static final int RESTART = 0, POWER_OFF = 1, RESET = 2, UPDATE = 3;
+    static final int RESTART = 0, POWER_OFF = 1, RESET = 2, UPDATE = 3, STANDBY = 4;
     /* set when this start is the one right after an update: the frame shows "System updating…" and restarts, without the page */
     private boolean afterUpdate;
     /** Just before a restart: the screen goes dark (the backlight to its lowest, the window black), so Android's own
@@ -168,8 +168,8 @@ public class MainActivity extends Activity {
                     col.setBackgroundColor(Color.BLACK);
                     col.setClickable(true);   /* nothing behind it takes a touch now */
                     android.widget.TextView tv = new android.widget.TextView(MainActivity.this);
-                    String[] en = { "Restarting…", "Powering off…", "Resetting…", "System updating…" };
-                    String[] arT = { "جارٍ إعادة التشغيل…", "جارٍ إيقاف التشغيل…", "جارٍ إعادة الضبط…", "جارٍ تحديث النظام…" };
+                    String[] en = { "Restarting…", "Powering off…", "Resetting…", "System updating…", "Powering off…" };
+                    String[] arT = { "جارٍ إعادة التشغيل…", "جارٍ إيقاف التشغيل…", "جارٍ إعادة الضبط…", "جارٍ تحديث النظام…", "جارٍ إيقاف التشغيل…" };
                     tv.setText((ar ? arT : en)[kind]);
                     tv.setTextColor(Color.WHITE);
                     tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 36);
@@ -186,12 +186,103 @@ public class MainActivity extends Activity {
                     android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(64, 64);
                     lp.topMargin = 32;
                     col.addView(pb, lp);
+                    if (kind == STANDBY) {
+                        android.widget.TextView how = new android.widget.TextView(MainActivity.this);
+                        how.setText(ar ? "للتشغيل، يُرجى الضغط على الزر الخلفي" : "To turn on, press the button on the back");
+                        how.setTextColor(Color.WHITE);
+                        how.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 36);
+                        how.setTypeface(tv.getTypeface());
+                        how.setGravity(android.view.Gravity.CENTER);
+                        android.widget.LinearLayout.LayoutParams hp = new android.widget.LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        hp.topMargin = 32;
+                        col.addView(how, hp);
+                    }
                     root.addView(col, new FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                     restartView = col;
                 } catch (Throwable t) { android.util.Log.w("SalahOS", "restart screen: " + t); }
             }
         });
+    }
+
+    /* ---- Power off on a frame that cannot stay off (the Onn: HostControl.hostAction). The page is closed, so nothing
+       can play or wake it, and the screen and back light go off. The power button on the back lights the screen, and the
+       frame starts afresh. Losing power ends it too: the frame then starts as usual. ---- */
+    private static final String STANDBY_BOOT = "standby_boot";
+    private volatile boolean standby;
+    private android.os.PowerManager.WakeLock standbyLock;
+    private android.content.BroadcastReceiver standbyWake;
+
+    private int bootCount() { return android.provider.Settings.Global.getInt(getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, -1); }
+
+    /** Called off the main thread. */
+    void standby() {
+        if (standby) return;
+        standby = true;
+        showRestarting(STANDBY);
+        try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(STANDBY_BOOT, bootCount()).commit();
+        runOnUiThread(new Runnable() { @Override public void run() { goQuiet(); } });
+        try {
+            /* no lock screen in front of the display when the button lights the screen again */
+            ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE))
+                    .setKeyguardDisabled(new android.content.ComponentName(this, Admin.class), true);
+        } catch (Throwable t) { android.util.Log.w("SalahOS", "standby keyguard: " + t); }
+        darkForRestart();   /* the screen off, and off again should something light it straight away */
+        runOnUiThread(new Runnable() { @Override public void run() { waitForButton(); } });
+    }
+
+    /** The page closed and everything it was playing with it. */
+    private void goQuiet() {
+        ui.removeCallbacks(retry);
+        offline = false;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (host != null) { host.quiet(); host.writeBackLight(false); }
+        if (engine != null) engine.load("about:blank");
+        try {
+            /* The frame itself stays awake: its Wi-Fi keeps its connection and the button answers at once. */
+            if (standbyLock == null) {
+                standbyLock = ((android.os.PowerManager) getSystemService(POWER_SERVICE))
+                        .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "salahos:standby");
+                standbyLock.setReferenceCounted(false);
+            }
+            standbyLock.acquire();
+        } catch (Throwable t) { android.util.Log.w("SalahOS", "standby lock: " + t); }
+    }
+
+    private void waitForButton() {
+        if (standbyWake != null || isDestroyed()) return;
+        standbyWake = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { endStandby(); }
+        };
+        registerReceiver(standbyWake, new android.content.IntentFilter(Intent.ACTION_SCREEN_ON));
+        android.util.Log.i("SalahOS", "standby: waiting for the button");
+        /* pressed between the screen going off and now */
+        if (((android.os.PowerManager) getSystemService(POWER_SERVICE)).isInteractive()) endStandby();
+    }
+
+    private void endStandby() {
+        if (!standby) return;
+        standby = false;
+        android.util.Log.i("SalahOS", "standby: over");
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(STANDBY_BOOT).commit();
+        recreate();   /* a new start: brightness, back light and page as after power-on */
+    }
+
+    private void releaseStandby() {
+        if (standbyWake != null) { try { unregisterReceiver(standbyWake); } catch (Throwable ignored) { } standbyWake = null; }
+        if (standbyLock != null) { try { standbyLock.release(); } catch (Throwable ignored) { } standbyLock = null; }
+    }
+
+    /** Android stopped the app while the frame was off, and started it again unseen: it stays off. */
+    private boolean stillOff() {
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!p.contains(STANDBY_BOOT)) return false;
+        boolean off = p.getInt(STANDBY_BOOT, -2) == bootCount()
+                && !((android.os.PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+        if (!off) p.edit().remove(STANDBY_BOOT).commit();
+        return off;
     }
 
     /** Clears what the page keeps in the browser (its settings, cookies), for a factory reset. */
@@ -220,7 +311,7 @@ public class MainActivity extends Activity {
     static volatile String clockStart = "ok";
     private final Runnable updateTick = new Runnable() {
         @Override public void run() {
-            if (host != null) host.autoCheck();
+            if (host != null && !standby) host.autoCheck();   /* an update would restart, and light, a frame that is off */
             ui.postDelayed(this, 30L * 60 * 1000);
         }
     };
@@ -316,7 +407,8 @@ public class MainActivity extends Activity {
         /* Straight after power-on the boot animation hands over to the walk-in page (boot-intro.html), which
            opens on the animation's last frame and holds it until the first page is ready. Its own black is
            the backing then, with no second mark that could show between the two. */
-        boolean cold = !afterUpdate && SystemClock.elapsedRealtime() < COLD_MS;
+        standby = !afterUpdate && stillOff();
+        boolean cold = !afterUpdate && !standby && SystemClock.elapsedRealtime() < COLD_MS;
         if (mark != null) getWindow().setBackgroundDrawable(mark);
 
         host = new HostControl(this);
@@ -392,6 +484,7 @@ public class MainActivity extends Activity {
         /* Right after an update the frame restarts in a few seconds: one "System updating…" screen
            from the install to the restart, never a glimpse of the main screen in between. */
         if (afterUpdate) { showRestarting(UPDATE); return; }
+        if (standby) { goQuiet(); waitForButton(); return; }
         /* A frame that is not on a network yet would otherwise spend the first seconds of its life
            waiting for a name lookup to fail before it could show the one page it already has. The
            wizard is a file in this app, so when there is no network it goes up at once and the
@@ -840,6 +933,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         hideSelfTest();
         ui.removeCallbacksAndMessages(null);
+        releaseStandby();
         /* A hotspot is a setup tool, never something left running behind a closed app. */
         if (host != null) host.netEnd();
         hideTech();

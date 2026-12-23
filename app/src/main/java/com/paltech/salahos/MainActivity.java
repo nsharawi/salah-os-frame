@@ -265,10 +265,14 @@ public class MainActivity extends Activity {
     private void endStandby() {
         if (!standby) return;
         standby = false;
+        woke = true;
         android.util.Log.i("SalahOS", "standby: over");
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(STANDBY_BOOT).commit();
         recreate();   /* a new start: brightness, back light and page as after power-on */
     }
+
+    /** The button has just ended a standby: the next start holds the mark until the page has drawn. */
+    private static boolean woke;
 
     private void releaseStandby() {
         if (standbyWake != null) { try { unregisterReceiver(standbyWake); } catch (Throwable ignored) { } standbyWake = null; }
@@ -648,11 +652,43 @@ public class MainActivity extends Activity {
     }
 
     private void showPage() {
-        if (shown) return;
+        if (shown || standby) return;   /* off: the empty page is pale, and must not be what the button lights */
         shown = true;
         long wait = Math.max(0, MIN_SPLASH_MS - (System.currentTimeMillis() - startedAt));
         if (intro != null) { settle(SystemClock.elapsedRealtime(), ""); return; }
+        if (woke) { woke = false; holdMark(SystemClock.elapsedRealtime()); return; }
         startFade(wait);
+    }
+
+    /* Woken by the button: the page's first paint is only its pale backing (a white flash, 23 Dec), so the mark
+       stays up until the page has its text; 12 s at most, on a timer of its own as in settle(). */
+    private void holdMark(final long from) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (web == null || isFinishing() || isDestroyed()) return;
+                long now = SystemClock.elapsedRealtime();
+                if (now - from > 12000 || (textSince > 0 && now - textSince > 500)) {
+                    android.util.Log.i("SalahOS", "standby: page up after " + (now - from) + " ms");
+                    startFade(0);
+                    return;
+                }
+                askSettled();
+                ui.postDelayed(this, 200);
+            }
+        });
+    }
+
+    /** Notes since when the page has had its text (textSince). */
+    private void askSettled() {
+        try {
+            engine.eval(SETTLED_JS, new android.webkit.ValueCallback<String>() {
+                @Override public void onReceiveValue(String v) {
+                    boolean ok = v != null && v.contains("ok");
+                    if (!ok) textSince = 0;
+                    else if (textSince == 0) textSince = SystemClock.elapsedRealtime();
+                }
+            });
+        } catch (Throwable ignored) { }
     }
 
     /* The site draws in stages after it has loaded: black first, then the display, then the next prayer's card
@@ -669,15 +705,7 @@ public class MainActivity extends Activity {
                 if (intro == null || web == null || isFinishing()) return;
                 long now = SystemClock.elapsedRealtime();
                 if (now - from > 12000 || (introLoaded && textSince > 0 && now - textSince > 1500)) { walkIn(); return; }
-                try {
-                    engine.eval(SETTLED_JS, new android.webkit.ValueCallback<String>() {
-                        @Override public void onReceiveValue(String v) {
-                            boolean ok = v != null && v.contains("ok");
-                            if (!ok) textSince = 0;
-                            else if (textSince == 0) textSince = SystemClock.elapsedRealtime();
-                        }
-                    });
-                } catch (Throwable ignored) { }
+                askSettled();
                 ui.postDelayed(this, 300);
             }
         });

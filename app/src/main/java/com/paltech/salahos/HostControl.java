@@ -587,7 +587,20 @@ public class HostControl {
         channel. A shipping frame keeps that channel closed after setup (USB debugging off), so it is opened just
         for this; closeSetupChannel closes it at the next start, or here if the frame did not go off. */
     private String powerOff() {
-        if (!readyWithin(4000) && !openChannelForSetup()) return "error: control channel closed";
+        if (!readyWithin(4000)) {
+            /* USB debugging already on (a bench or serviced frame) but no channel: adbd started before the start-up
+               script set its port, and only reads that when it starts. Off, then on again, starts it afresh. */
+            try {
+                if (android.provider.Settings.Global.getInt(act.getContentResolver(), android.provider.Settings.Global.ADB_ENABLED, 0) == 1) {
+                    ((DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE)).setGlobalSetting(
+                            new ComponentName(act, Admin.class), android.provider.Settings.Global.ADB_ENABLED, "0");
+                    try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
+                    ((DevicePolicyManager) act.getSystemService(Context.DEVICE_POLICY_SERVICE)).setGlobalSetting(
+                            new ComponentName(act, Admin.class), android.provider.Settings.Global.ADB_ENABLED, "1");
+                }
+            } catch (Throwable t) { Log.w(TAG, "power off, channel restart: " + t); }
+            if (!openChannelForSetup()) return "error: control channel closed";
+        }
         String r = fireShell("reboot -p");
         if (r.startsWith("error")) { closeSetupChannel(act, prefs); return r; }
         /* It goes off within seconds. Still here after that: say so rather than stay on a black screen. */

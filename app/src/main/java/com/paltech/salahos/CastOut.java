@@ -491,7 +491,8 @@ class CastOut implements SpeakerOut {
             launched = true; launchWait = false;
             if (mute) muteMembers();
             /* A display draws its volume bar and "Media volume on" over the words at every mute and unmute, so it is never
-               muted for the launch: alone not at all, in a group only the speakers beside it are (muteMembers). */
+               muted for the launch when it plays alone, where the words are ours. In a group it shows Google's own screen,
+               so there it is muted like the speakers beside it and doesn't chime (muteMembers; Dean, 22 Dec 2026). */
             if (mute && !screen()) { muteHeld = true; prefs.edit().putString("castMutedBy", id).apply(); link.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", ++req).put("volume", new JSONObject().put("muted", true))); }
             /* a display on its own takes the level now, so its volume bar is gone by the time the words show (Dean, 21 Dec 2026) */
             if (dev.screen && !dev.group && wantVol >= 0 && volDone) quietVol(wantVol / 100.0);
@@ -513,15 +514,15 @@ class CastOut implements SpeakerOut {
             muteHeld = false; prefs.edit().remove("castMutedBy").apply();
         }
 
-        /** notes every group member's own level, and mutes the ones that aren't displays or muted already (the owner's own
-            mute is left alone); up to ~1.5 s */
+        /** notes every group member's own level, and mutes the ones that aren't muted already, displays included (the
+            owner's own mute is left alone); up to ~1.5 s */
         private void muteMembers() {
             if (members.isEmpty()) return;
             final java.util.List<Thread> ts = new java.util.ArrayList<>();
             StringBuilder ids = new StringBuilder();
             synchronized (mutedLinks) { gaveBack = false; }
             for (final Dev m : members) {
-                if (!m.screen) ids.append(m.host).append(':').append(m.port).append(',');
+                ids.append(m.host).append(':').append(m.port).append(',');
                 Thread t = new Thread(new Runnable() { @Override public void run() {
                     Link l = null;
                     try {
@@ -529,7 +530,7 @@ class CastOut implements SpeakerOut {
                         JSONObject v = volOf(l);
                         if (v != null && v.has("level") && !volChanged) ownLevel.put(m, v.optDouble("level"));
                         boolean ownMute = v != null && v.optBoolean("muted", false);
-                        if (ownMute || m.screen) { l.close(); return; }
+                        if (ownMute) { l.close(); return; }
                         l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 2).put("volume", new JSONObject().put("muted", true)));
                         boolean late; synchronized (mutedLinks) { late = gaveBack; if (!late) mutedLinks.add(l); }
                         if (late) { l.close(); unmuteAt(m.host, m.port); }   /* the sound has started already */

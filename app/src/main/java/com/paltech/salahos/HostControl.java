@@ -576,11 +576,24 @@ public class HostControl {
                 }
                 if ("test".equals(name)) last = runShell("echo ok");
                 else if ("reboot".equals(name)) last = fireShell("reboot");
-                else if ("shutdown".equals(name)) last = fireShell("reboot -p");
+                else if ("shutdown".equals(name)) last = powerOff();
                 else last = "error: unknown action";
                 if (last != null && last.startsWith("error")) act.hideRestarting();
             }
         }).start();
+    }
+
+    /** Android lets a device owner restart the frame but not switch it off, so Power off goes over the control
+        channel. A shipping frame keeps that channel closed after setup (USB debugging off), so it is opened just
+        for this; closeSetupChannel closes it at the next start, or here if the frame did not go off. */
+    private String powerOff() {
+        if (!readyWithin(4000) && !openChannelForSetup()) return "error: control channel closed";
+        String r = fireShell("reboot -p");
+        if (r.startsWith("error")) { closeSetupChannel(act, prefs); return r; }
+        /* It goes off within seconds. Still here after that: say so rather than stay on a black screen. */
+        try { Thread.sleep(25000); } catch (InterruptedException ignored) { }
+        closeSetupChannel(act, prefs);
+        return "error: still on";
     }
 
     /** The apps a Salah OS device never uses (factory tests, phone, clock, gallery and the like). The same list as the
@@ -1615,7 +1628,7 @@ public class HostControl {
             boolean wasOn = android.provider.Settings.Global.getInt(act.getContentResolver(), android.provider.Settings.Global.ADB_ENABLED, 0) == 1;
             dpm.setGlobalSetting(new ComponentName(act, Admin.class), android.provider.Settings.Global.ADB_ENABLED, "1");
             if (!wasOn) prefs.edit().putBoolean("setup_channel", true).commit();
-            Log.i(TAG, "control channel opened for first setup");
+            Log.i(TAG, "control channel opened");
             /* Up to about a minute: right after a reset the frame's own start-up script may still be adding the app's
                key to the ones the channel trusts. */
             for (int i = 0; i < 12; i++) {

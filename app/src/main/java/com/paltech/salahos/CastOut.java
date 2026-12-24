@@ -414,6 +414,26 @@ class CastOut implements SpeakerOut {
         return null;
     }
 
+    /** How many apps a TV lists as open over Cast (an idle screen isn't one), or -1 when it doesn't say. Only asks. */
+    static int appsAt(String host) {
+        Dev d = new Dev(); d.host = host; d.port = 8009;
+        try (Link l = new Link(d)) {
+            final int rq = 7100 + VOL_ASK.incrementAndGet() % 1000;
+            l.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", rq));
+            for (long end = System.currentTimeMillis() + 2000; System.currentTimeMillis() < end; ) {
+                String[] r = l.read(); if (r == null) continue;
+                JSONObject j = new JSONObject(r[2]);
+                if (j.optInt("requestId") != rq || !"RECEIVER_STATUS".equals(j.optString("type"))) continue;
+                JSONObject st = j.optJSONObject("status"); if (st == null) return -1;
+                org.json.JSONArray a = st.optJSONArray("applications");
+                int n = 0;
+                for (int i = 0; a != null && i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && !o.optBoolean("isIdleScreen", false)) n++; }
+                return n;
+            }
+        } catch (Exception e) { Log.w(TAG, "apps at " + host + ": " + e); }
+        return -1;
+    }
+
     private final class Conn implements Runnable {
         final Dev dev; final String id; volatile String app; volatile JSONObject look;
         volatile boolean alive = true, closed;

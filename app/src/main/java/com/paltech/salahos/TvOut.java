@@ -52,6 +52,8 @@ import javax.security.auth.x500.X500Principal;
  *   MEDIA_PAUSE, or MEDIA_PLAY to carry on afterwards. The link stays open (pings answered) a few minutes, then closes.
  *   A key press wakes a sleeping TV (seen in a Google TV Streamer's own log, Dec 2026), so none is sent unless the TV
  *   says it is on: it does as the link opens and again on every change (remote_start).
+ *   A pause also ends the TV's screensaver, and YouTube then plays the video that was paused (Dean's Google TV Streamer,
+ *   23 Dec 2026), so none is sent while the screensaver is on either (see resting).
  * Messages are protobufs, encoded here by hand (as in CastOut), each with its length as a varint in front.
  */
 class TvOut {
@@ -388,7 +390,7 @@ class TvOut {
 
     /* ---------------- remote (port 6466), one link per Google TV ---------------- */
 
-    private static final class Link { SSLSocket s; volatile boolean active; volatile Boolean on; /* the TV's word; null = not said yet */ Runnable idle; }
+    private static final class Link { SSLSocket s; volatile boolean active; volatile Boolean on; /* the TV's word; null = not said yet */ volatile String app; /* the app in front, as the TV last said */ Runnable idle; }
     private final Map<String, Link> links = new ConcurrentHashMap<>();
 
     void closeRemote(String host) {
@@ -436,6 +438,10 @@ class TvOut {
                 } else if (m.containsKey(40)) {   /* remote_start: is the TV on (a false is left out of the message) */
                     Object v = m.get(40) instanceof byte[] ? parse((byte[]) m.get(40)).get(1) : null;
                     l.on = v instanceof Long && (Long) v != 0;
+                } else if (m.containsKey(20)) {   /* remote_ime_key_inject: carries the app in front (app_info 1, app_package 12) */
+                    Object a = m.get(20) instanceof byte[] ? parse((byte[]) m.get(20)).get(1) : null;
+                    Object n = a instanceof byte[] ? parse((byte[]) a).get(12) : null;
+                    if (n instanceof byte[]) { String s = new String((byte[]) n, StandardCharsets.UTF_8); if (!s.equals(l.app)) Log.i(TAG, "in front: " + s); l.app = s; }
                 } else if (m.containsKey(8)) {   /* ping: answer with its number */
                     Map<Integer, Object> p = parse((byte[]) m.get(8));
                     Object v = p.get(1);
@@ -471,6 +477,17 @@ class TvOut {
         return any[0];
     }
 
+    /** Is the TV on its screensaver? Nothing plays then, and a key would end it. Either the TV names the screensaver as the
+        app in front, or it still names YouTube there while its Cast status lists no app: YouTube is always listed while it
+        shows, and leaves the list as the screensaver starts. Other apps may never be listed, so for them that says nothing. */
+    private static boolean resting(String host, Link l) {
+        String a = l.app == null ? "" : l.app.toLowerCase(java.util.Locale.ROOT);
+        if (a.contains("dream") || a.contains("screensaver") || a.contains("backdrop")) return true;
+        int n = CastOut.appsAt(host);
+        Log.i(TAG, "in front: " + (a.isEmpty() ? "not said" : a) + ", apps on Cast: " + (n < 0 ? "not said" : n));
+        return n == 0 && a.startsWith("com.google.android.youtube.tv");
+    }
+
     private boolean keyOne(JSONObject t, int code) {
         String kind = t.optString("kind"), host = t.optString("host"), id = t.optString("id");
         if (!kind.isEmpty()) {
@@ -487,6 +504,11 @@ class TvOut {
                 Log.i(TAG, id + (l.on == null ? " didn't say if it is on" : " is off") + ": no key");
                 if (code == KEY_PAUSE) spared.add(id);
                 closeRemote(host);
+                return false;
+            }
+            if (code == KEY_PAUSE && resting(host, l)) {
+                Log.i(TAG, id + " shows its screensaver: no key");
+                spared.add(id);
                 return false;
             }
             synchronized (l) { send(l.s.getOutputStream(), msg(10, msg(1, code, 2, 3))); }   /* direction SHORT */

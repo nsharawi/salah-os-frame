@@ -906,7 +906,7 @@ public class HostControl {
         remoteSize = o.optLong("size", 0);
         remoteNotes = o.optJSONObject("notes") != null ? o.optJSONObject("notes").toString() : "null";
         String sha = o.getString("sha256");
-        if (remoteCode <= localCode()) { updMsg = "current"; webviewUpdate(install, manual); return; }
+        if (remoteCode <= localCode()) { updMsg = "current"; webviewUpdate(install, manual, BASE + "webview/version.json"); return; }
         if (!install) { updMsg = "available"; return; }
         int tries = prefs.getInt("upd_try_" + remoteCode, 0);
         if (!manual && tries >= 3) { updMsg = "failed"; return; }
@@ -998,12 +998,26 @@ public class HostControl {
         } catch (Throwable t) { return ""; }
     }
 
-    private void webviewUpdate(boolean install, boolean manual) {
+    /** WebView-update test copies only (BuildConfig.WV_LIST set; empty in every real build): runs the overnight
+        decision as autoCheck would at the given hour, with a prayer alert up or not, against the test list named. */
+    @JavascriptInterface
+    public void wvTest(final String list, final int hour, final boolean alert) {
+        if (BuildConfig.WV_LIST.isEmpty() || list == null || !list.matches("[a-z0-9-]{1,30}\\.json")) return;
+        long since = System.currentTimeMillis() - prefs.getLong("net_done_at", 0);
+        final boolean settingUp = hotspotUp() || netBusy() || since < 3600000L;
+        if (updBusy) return;
+        updBusy = true;
+        new Thread(new Runnable() { @Override public void run() {
+            try { webviewUpdate(!alert && !screenBusy && !settingUp && hour < 2, false, BuildConfig.WV_LIST + list); }
+            finally { updBusy = false; } } }).start();
+    }
+
+    private void webviewUpdate(boolean install, boolean manual, String list) {
         try {
             long have = wvLocalCode();
             if (have < 0 || android.os.Build.VERSION.SDK_INT < 28) { wvMsg = "none"; return; }   /* not this frame (the MWE) */
             StringBuilder sb = new StringBuilder();
-            try (InputStream in = open(BASE + "webview/version.json?t=" + System.currentTimeMillis())) {
+            try (InputStream in = open(list + "?t=" + System.currentTimeMillis())) {
                 byte[] b = new byte[4096]; int n;
                 while ((n = in.read(b)) > 0) sb.append(new String(b, 0, n, "UTF-8"));
             }

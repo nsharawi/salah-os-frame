@@ -4,6 +4,8 @@ def vCodeProp = (project.findProperty('vCode') ?: '2').toString()
 def vNameProp = (project.findProperty('vName') ?: '1.0.1').toString()
 // A test copy only (built from a work branch, never from main): the web test build it opens, e.g. 'staging'
 def webProp = (project.findProperty('web') ?: '').toString().replaceAll('[^A-Za-z0-9._-]', '')
+// A WebView-update test copy only: where it reads its WebView lists instead of the apk branch (empty in every real build)
+def wvListProp = (project.findProperty('wvList') ?: '').toString().replaceAll('[^A-Za-z0-9._:/-]', '')
 
 android {
     namespace 'com.paltech.salahos'
@@ -15,6 +17,7 @@ android {
         versionCode Integer.parseInt(vCodeProp)
         versionName vNameProp
         buildConfigField 'String', 'WEB', '"' + webProp + '"'
+        buildConfigField 'String', 'WV_LIST', '"' + wvListProp + '"'
     }
     buildFeatures { buildConfig true }
     compileOptions {

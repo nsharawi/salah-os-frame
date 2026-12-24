@@ -1,0 +1,62 @@
+name: Publish Salah OS WebView
+# Onn frames update their WebView (com.salahos.webview) overnight from webview/version.json on the apk branch
+# (HostControl.webviewUpdate). This publishes one signed by the "Sign Salah OS WebView" workflow: by hand only,
+# from main, naming that workflow's run. The APK goes to a release of this repository (about 94 MB, too close to
+# GitHub's 100 MB file limit for the branch), and version.json names its address, versionCode, sha256 and signer.
+# A push to a claude/webview-updates-* branch only checks that the app still compiles; it publishes nothing.
+on:
+  push:
+    branches: ['claude/webview-updates-*']
+  workflow_dispatch:
+    inputs:
+      sign_run: { description: 'Run id of a passed "Sign Salah OS WebView" run', required: true }
+permissions:
+  contents: write
+  actions: read
+jobs:
+  compile:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: gradle :app:assembleDebug --no-daemon -PvCode=1 -PvName=0.0.0-check
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: '${{ github.token }}', EXPECT_SIGNER: '61b2c3ee' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Fetch the signed WebView
+        run: gh run download "${{ inputs.sign_run }}" -R "$GITHUB_REPOSITORY" -D signed && ls -lR signed
+      - name: Read and check it
+        run: |
+          APK=$(ls signed/*/SalahOSWebView-*.apk | head -1); [ -f "$APK" ] || { echo "no signed APK in that run"; exit 1; }
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1); APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$AAPT2" dump badging "$APK" | head -1 > badging.txt; cat badging.txt
+          PKG=$(sed -n "s/.*package: name='\([^']*\)'.*/\1/p" badging.txt); CODE=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" badging.txt); NAME=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" badging.txt)
+          [ "$PKG" = com.salahos.webview ] || { echo "not com.salahos.webview: $PKG"; exit 1; }
+          SIGNER=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          case "$SIGNER" in "$EXPECT_SIGNER"*) ;; *) echo "not signed with the Salah OS WebView key: $SIGNER"; exit 1;; esac
+          # never a downgrade: the published one must be newer than the one listed now
+          OLD=$(git show origin/apk:webview/version.json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin)['versionCode'])" 2>/dev/null || echo 0)
+          [ "$CODE" -gt "$OLD" ] || { echo "versionCode $CODE is not newer than the published $OLD"; exit 1; }
+          { echo "APK=$APK"; echo "CODE=$CODE"; echo "NAME=$NAME"; echo "SIGNER=$SIGNER"; } >> $GITHUB_ENV
+      - name: Release the APK
+        run: |
+          TAG="webview-$NAME"; cp "$APK" "SalahOSWebView-$NAME.apk"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Salah OS WebView $NAME" --notes "For Onn frames' overnight WebView update." --latest=false
+          gh release upload "$TAG" "SalahOSWebView-$NAME.apk" --clobber
+          echo "URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/SalahOSWebView-$NAME.apk" >> $GITHUB_ENV
+      - name: List it on the apk branch
+        run: |
+          export F="SalahOSWebView-$NAME.apk"
+          python3 -c "import json,hashlib,os;b=open(os.environ['F'],'rb').read();print(json.dumps({'package':'com.salahos.webview','versionCode':int(os.environ['CODE']),'versionName':os.environ['NAME'],'sha256':hashlib.sha256(b).hexdigest(),'size':len(b),'signer':os.environ['SIGNER'],'url':os.environ['URL']}))" > /tmp/wv.json
+          cat /tmp/wv.json
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git fetch origin apk && git checkout -B apk origin/apk && mkdir -p webview && cp /tmp/wv.json webview/version.json
+          git add webview/version.json && git commit -m "Salah OS WebView $NAME for Onn frames" && git push origin apk

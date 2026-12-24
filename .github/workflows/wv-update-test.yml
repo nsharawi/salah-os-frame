@@ -1,0 +1,104 @@
+name: WebView update bench test
+# A bench test of the overnight WebView update (HostControl.webviewUpdate): runs on a push to a claude/webview-updates-*
+# branch whose commit message has [wvtest] in it, and nowhere else. It makes:
+#   - a test copy of the app, 1.0.311-wvtest (versionCode 412), signed with the app's key, opening the live site, that
+#     reads its WebView lists from the wvtest branch instead of the apk branch (WV_LIST) and has the wvTest hook
+#   - a "newer" Salah OS WebView: the same 159 with its versionCode raised by one, signed with the Salah OS WebView key,
+#     and the same file signed with a throwaway key (the wrong-signer case)
+# and puts the two WebViews on a pre-release (webview-test-<run>) and the test lists on the wvtest branch. Never the apk
+# branch: no frame but a test copy reads wvtest.
+on:
+  push:
+    branches: ['claude/webview-updates-*']
+permissions:
+  contents: write
+jobs:
+  test:
+    if: startsWith(github.ref, 'refs/heads/claude/webview-updates-') && contains(github.event.head_commit.message, '[wvtest]')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LIST: https://raw.githubusercontent.com/${{ github.repository }}/wvtest/webview/
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Test copy of the app
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/salahos.jks"
+          export KS_FILE="$RUNNER_TEMP/salahos.jks" KS_PASS="$KEYSTORE_PASS"
+          gradle :app:assembleDebug --no-daemon -PvCode=412 -PvName=1.0.311-wvtest -Pweb= -PwvList="$LIST"
+          rm -f "$RUNNER_TEMP/salahos.jks"
+          mkdir -p out && cp app/build/outputs/apk/debug/*.apk out/salah-os-wvtest.apk
+      - name: Fetch LineageOS WebView 159.0.8154.80
+        env: { OID: 4f37e021ad4e3e193a108a2f19e76f7258731c93dcc400477f2ff61739a78eb1, SIZE: '98156871' }
+        run: |
+          set -euo pipefail
+          git checkout origin/claude/webview-signing-1798036823 -- webview
+          LFS=https://review.lineageos.org/LineageOS/android_external_chromium-webview_prebuilt_arm.git/info/lfs/objects/batch
+          HREF=$(curl -sfS -X POST "$LFS" -H 'Accept: application/vnd.git-lfs+json' -H 'Content-Type: application/vnd.git-lfs+json' \
+            -d "{\"operation\":\"download\",\"transfers\":[\"basic\"],\"objects\":[{\"oid\":\"$OID\",\"size\":$SIZE}]}" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["objects"][0]["actions"]["download"]["href"])')
+          curl -sfSL -o lineage-webview.apk "$HREF"
+          echo "$OID  lineage-webview.apk" | sha256sum -c -
+          python3 webview/rename_webview.py lineage-webview.apk renamed.apk
+          python3 webview-test/bump_version.py renamed.apk bumped-unsigned.apk 1
+      - name: Sign the newer WebView (our key, and a throwaway key)
+        env:
+          KS_B64: ${{ secrets.SALAHOS_WEBVIEW_KEYSTORE_B64 }}
+          SALAHOS_WEBVIEW_KEY_PASS: ${{ secrets.SALAHOS_WEBVIEW_KEY_PASS }}
+          KS_ALIAS: ${{ secrets.SALAHOS_WEBVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/salahos-webview.jks"
+          J=apksig-9.5.3.jar
+          curl -sfSL -o $J https://dl.google.com/android/maven2/com/android/tools/build/apksig/9.5.3/apksig-9.5.3.jar
+          echo "4b5fb2950c949258167c18b868e66d7a6f49ec3a  $J" | sha1sum -c -
+          javac -cp $J -d . webview/SalahSign.java
+          java -cp $J:. SalahSign sign "$RUNNER_TEMP/salahos-webview.jks" env:SALAHOS_WEBVIEW_KEY_PASS "${KS_ALIAS:-salahos-webview}" bumped-unsigned.apk out/SalahOSWebView-test.apk
+          rm -f "$RUNNER_TEMP/salahos-webview.jks"
+          export OTHER_PASS=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/other.jks" -storepass "$OTHER_PASS" -keypass "$OTHER_PASS" -alias other -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Not Salah OS" >/dev/null
+          java -cp $J:. SalahSign sign "$RUNNER_TEMP/other.jks" env:OTHER_PASS other bumped-unsigned.apk out/SalahOSWebView-otherkey.apk
+          for f in out/SalahOSWebView-*.apk; do java -cp $J:. SalahSign verify "$f"; python3 webview/zipalign_check.py "$f"; done
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging out/SalahOSWebView-test.apk | head -1
+          "$BT/aapt2" dump badging out/salah-os-wvtest.apk | head -1
+          "$BT/apksigner" verify --print-certs out/salah-os-wvtest.apk | grep -E "DN|SHA-256"
+      - uses: actions/upload-artifact@v4
+        with: { name: salah-os-wvtest, path: out/salah-os-wvtest.apk }
+      - name: Pre-release and test lists (wvtest branch)
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          TAG="webview-test-$GITHUB_RUN_ID"
+          gh release create "$TAG" --prerelease --latest=false --title "WebView update bench test $GITHUB_RUN_ID" --notes "Test files for one bench Onn; not for frames." out/SalahOSWebView-test.apk out/SalahOSWebView-otherkey.apk
+          U="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          CODE=$("$BT/aapt2" dump badging out/SalahOSWebView-test.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          SIGNER=$("$BT/apksigner" verify --print-certs out/SalahOSWebView-test.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          export CODE SIGNER U
+          mkdir -p /tmp/l && python3 - <<'PY'
+          import json, hashlib, os
+          code, signer, u = int(os.environ['CODE']), os.environ['SIGNER'], os.environ['U']
+          def f(n): b = open('out/' + n, 'rb').read(); return hashlib.sha256(b).hexdigest(), len(b)
+          sha, size = f('SalahOSWebView-test.apk'); osha, osize = f('SalahOSWebView-otherkey.apk')
+          base = dict(package='com.salahos.webview', versionName='159.0.8154.80-test', signer=signer)
+          L = {
+            'ok.json': dict(base, versionCode=code, sha256=sha, size=size, url=u + '/SalahOSWebView-test.apk'),
+            'older.json': dict(base, versionCode=code - 1, sha256=sha, size=size, url=u + '/SalahOSWebView-test.apk'),
+            'badsha.json': dict(base, versionCode=code, sha256='0' * 64, size=size, url=u + '/SalahOSWebView-test.apk'),
+            'badsigner.json': dict(base, versionCode=code, sha256=osha, size=osize, url=u + '/SalahOSWebView-otherkey.apk'),
+            'wrongsigner-list.json': dict(base, versionCode=code, sha256=sha, size=size, signer='00' * 32, url=u + '/SalahOSWebView-test.apk'),
+          }
+          for k, v in L.items(): open('/tmp/l/' + k, 'w').write(json.dumps(v)); print(k, json.dumps(v))
+          PY
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git checkout --orphan wvtest-new && git rm -rfq . && mkdir -p webview && cp /tmp/l/*.json webview/
+          git add webview && git commit -qm "WebView update bench test lists ($TAG)" && git push -f origin wvtest-new:wvtest

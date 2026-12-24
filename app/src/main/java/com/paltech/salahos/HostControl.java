@@ -906,7 +906,7 @@ public class HostControl {
         remoteSize = o.optLong("size", 0);
         remoteNotes = o.optJSONObject("notes") != null ? o.optJSONObject("notes").toString() : "null";
         String sha = o.getString("sha256");
-        if (remoteCode <= localCode()) { updMsg = "current"; return; }
+        if (remoteCode <= localCode()) { updMsg = "current"; webviewUpdate(install, manual); return; }
         if (!install) { updMsg = "available"; return; }
         int tries = prefs.getInt("upd_try_" + remoteCode, 0);
         if (!manual && tries >= 3) { updMsg = "failed"; return; }
@@ -957,6 +957,122 @@ public class HostControl {
         } finally {
             try { if (d != null) d.close(); } catch (Throwable ignored) { }
         }
+    }
+
+    // ---- WebView updates (Onn frames): the Salah OS WebView, com.salahos.webview, signed with our own key ----
+    /* The Onn's product image carries the WebView (/product/app/SalahOSWebView). A newer one is published the same way
+       as the app: webview/version.json on the apk branch, written by the "Publish Salah OS WebView" workflow, says
+       {package, versionCode, versionName, sha256, size, signer, url}; url is a release asset on this repository
+       (the APK is about 94 MB, too close to GitHub's 100 MB file limit for the branch). It is installed with the
+       same rules as the app: at night only, never during a prayer alert or setup (autoCheck), and only on a night
+       the app itself is already current, so the two never restart the frame together. Never a downgrade, never
+       a package other than com.salahos.webview, never one signed by anyone else, never on a frame without it
+       installed already (the MWE: its display is Cromite/GeckoView). Android stops the apps that use the WebView
+       when it is replaced, this one included, and starts the home app again, as after an app update. A factory
+       reset puts the product image's WebView back. */
+    static final String WV_PKG = "com.salahos.webview";
+    private volatile String wvMsg = "idle";
+
+    private long wvLocalCode() {
+        try { return act.getPackageManager().getPackageInfo(WV_PKG, 0).getLongVersionCode(); }
+        catch (Throwable t) { return -1; }
+    }
+
+    private static String sha256Hex(byte[] b) throws Exception {
+        StringBuilder hex = new StringBuilder();
+        for (byte x : MessageDigest.getInstance("SHA-256").digest(b)) hex.append(String.format("%02x", x));
+        return hex.toString();
+    }
+
+    /** the SHA-256 of the signing certificate of an installed package (archive == null) or of an APK file */
+    private String wvSigner(File archive) {
+        try {
+            android.content.pm.PackageManager pm = act.getPackageManager();
+            android.content.pm.PackageInfo pi = archive == null
+                    ? pm.getPackageInfo(WV_PKG, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                    : pm.getPackageArchiveInfo(archive.getPath(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+            if (pi == null || pi.signingInfo == null) return "";
+            android.content.pm.Signature[] sg = pi.signingInfo.getApkContentsSigners();
+            if (archive != null && !WV_PKG.equals(pi.packageName)) return "";
+            return sg != null && sg.length == 1 ? sha256Hex(sg[0].toByteArray()) : "";
+        } catch (Throwable t) { return ""; }
+    }
+
+    private void webviewUpdate(boolean install, boolean manual) {
+        try {
+            long have = wvLocalCode();
+            if (have < 0 || android.os.Build.VERSION.SDK_INT < 28) { wvMsg = "none"; return; }   /* not this frame (the MWE) */
+            StringBuilder sb = new StringBuilder();
+            try (InputStream in = open(BASE + "webview/version.json?t=" + System.currentTimeMillis())) {
+                byte[] b = new byte[4096]; int n;
+                while ((n = in.read(b)) > 0) sb.append(new String(b, 0, n, "UTF-8"));
+            }
+            JSONObject o = new JSONObject(sb.toString());
+            long code = o.getLong("versionCode");
+            String sha = o.getString("sha256"), signer = o.getString("signer").replace(":", "").toLowerCase(java.util.Locale.ROOT), url = o.getString("url");
+            long size = o.optLong("size", 0);
+            if (!WV_PKG.equals(o.optString("package"))) { wvMsg = "error: package"; return; }
+            if (code <= have) { wvMsg = "current"; return; }   /* never a downgrade, nor the same one again */
+            if (!signer.equals(wvSigner(null))) { wvMsg = "error: signer"; return; }   /* ours is installed, and the list names ours */
+            if (!url.startsWith("https://github.com/nsharawi/salah-os-frame/releases/download/")) { wvMsg = "error: url"; return; }
+            if (!install) { wvMsg = "available " + o.optString("versionName"); return; }
+            int tries = prefs.getInt("wv_try_" + code, 0);
+            if (!manual && tries >= 3) { wvMsg = "failed"; return; }
+            /* room for the download, the installed copy and its compiled code */
+            if (act.getFilesDir().getUsableSpace() < 3 * size + 200L * 1024 * 1024) { wvMsg = "error: space"; return; }
+            prefs.edit().putInt("wv_try_" + code, tries + 1).apply();
+            wvMsg = "downloading";
+            File f = new File(act.getFilesDir(), "webview-update.apk");
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = open(url); FileOutputStream out = new FileOutputStream(f)) {
+                byte[] b = new byte[65536]; int n;
+                while ((n = in.read(b)) > 0) { out.write(b, 0, n); md.update(b, 0, n); }
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte x : md.digest()) hex.append(String.format("%02x", x));
+            if (!hex.toString().equalsIgnoreCase(sha)) { f.delete(); wvMsg = "error: checksum"; return; }
+            if (!signer.equals(wvSigner(f))) { f.delete(); wvMsg = "error: signer"; return; }   /* the file itself, before Android sees it */
+            /* a prayer alert may have begun during the download (a minute or two): then it waits for the next check */
+            if (!manual && screenBusy) { f.delete(); wvMsg = "waiting"; return; }
+            wvMsg = "installing";
+            act.showRestarting(MainActivity.UPDATE);
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override public void run() { act.hideRestarting(); } }, 300000);
+            if (FrameWifi.isOwner(act)) {
+                PackageInstaller pi = act.getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                sp.setAppPackageName(WV_PKG);
+                int sid = pi.createSession(sp);
+                PackageInstaller.Session ses = pi.openSession(sid);
+                try (InputStream in = new FileInputStream(f); OutputStream out = ses.openWrite("webview", 0, f.length())) {
+                    byte[] b = new byte[65536]; int n;
+                    while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                    ses.fsync(out);
+                }
+                PendingIntent done = PendingIntent.getBroadcast(act, sid,
+                        new Intent("com.paltech.salahos.UPDATED").setPackage(act.getPackageName()),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                ses.commit(done.getIntentSender());
+                ses.close();
+                f.delete();
+                return;
+            }
+            Dadb d = null;
+            try {
+                d = connect();
+                d.push(f, "/data/local/tmp/salahos-webview.apk", 420, System.currentTimeMillis());
+                d.open("shell:nohup sh -c 'pm install -r /data/local/tmp/salahos-webview.apk; rm -f /data/local/tmp/salahos-webview.apk; am start -n com.paltech.salahos/.MainActivity' >/data/local/tmp/salahos-webview.log 2>&1 &");
+                Thread.sleep(2500);
+            } finally {
+                try { if (d != null) d.close(); } catch (Throwable ignored) { }
+                f.delete();
+            }
+        } catch (Throwable t) { wvMsg = "error: " + t.getClass().getSimpleName() + " " + t.getMessage(); }
+    }
+
+    @JavascriptInterface
+    public String webviewState() {
+        return "{\"code\":" + wvLocalCode() + ",\"s\":\"" + wvMsg.replace("\"", "'") + "\"}";
     }
 
     @JavascriptInterface

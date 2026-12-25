@@ -82,7 +82,7 @@ final class Speakers {
     void seek(double sec) { on.seek(sec); }
     void rate(double r) { on.rate(r); }
     String state() {
-        String st = on.state();
+        String st = Asked.on(on.state());
         SpeakerOut l = leaving;
         if (l != null && (st.contains("\"st\":\"playing\"") || st.contains("\"st\":\"error\"") || System.currentTimeMillis() > leaveBy)) { leaving = null; l.stop(); }
         return st;

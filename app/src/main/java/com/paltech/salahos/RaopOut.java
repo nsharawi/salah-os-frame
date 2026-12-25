@@ -229,6 +229,75 @@ class RaopOut implements SpeakerOut {
         /* no session open: it is set when the next sound starts */
     }
 
+    /* ---------------- the speaker's own buttons and voice (Dean, Dec 2026) ----------------
+       A speaker tells the sender what a person asked at it: AirPlay 2 on its event link (a "sendMediaRemoteCommand" with a
+       four-letter value), AirPlay 1 by DACP: it looks up iTunes_Ctrl_<our DACP-ID> (_dacp._tcp) and asks
+       /ctrl-int/1/pause there, with the Active-Remote number we gave it. */
+
+    private void remoteAsk(Conn c, String cmd) {
+        if (c == null || c != conn || c.closed || c.err != null) return;
+        boolean pz = c.paused, play;
+        switch (cmd) {
+            case "paus": case "pause": case "stop": play = false; break;
+            case "play": case "playresume": play = true; break;
+            case "plps": case "playpause": play = pz; break;
+            default: return;
+        }
+        if (play != pz) return;   /* already so */
+        Log.i(TAG, "asked at the speaker: " + cmd);
+        if (play) c.resumeNow(); else c.pauseNow();
+        Asked.did(play ? Asked.PLAY : Asked.PAUSE);
+    }
+
+    private final String dacpId = String.format(Locale.ROOT, "%016X", new SecureRandom().nextLong());
+    private java.net.ServerSocket dacpSrv;
+    private NsdManager.RegistrationListener dacpReg;
+
+    /** answers a speaker's DACP requests while a sound is on; announced on the Wi-Fi from the first sound on */
+    private synchronized void dacpOn() {
+        if (dacpSrv != null) return;
+        try {
+            dacpSrv = new java.net.ServerSocket(0);
+            final java.net.ServerSocket ss = dacpSrv;
+            Thread t = new Thread(() -> {
+                while (!ss.isClosed()) {
+                    try (Socket s = ss.accept()) { s.setSoTimeout(2000); dacpServe(s); } catch (Exception e) { Log.d(TAG, "dacp " + e); }
+                }
+            }, "airplay-dacp");
+            t.setDaemon(true); t.start();
+            if (ctx == null) return;
+            NsdServiceInfo i = new NsdServiceInfo();
+            i.setServiceName("iTunes_Ctrl_" + dacpId); i.setServiceType("_dacp._tcp"); i.setPort(ss.getLocalPort());
+            i.setAttribute("txtvers", "1"); i.setAttribute("Ver", "131075"); i.setAttribute("DbId", dacpId); i.setAttribute("OSsi", "0x1F5");
+            dacpReg = new NsdManager.RegistrationListener() {
+                @Override public void onRegistrationFailed(NsdServiceInfo x, int e) { Log.w(TAG, "dacp not announced " + e); }
+                @Override public void onUnregistrationFailed(NsdServiceInfo x, int e) { }
+                @Override public void onServiceRegistered(NsdServiceInfo x) { }
+                @Override public void onServiceUnregistered(NsdServiceInfo x) { }
+            };
+            NsdManager m = (NsdManager) ctx.getSystemService(Context.NSD_SERVICE);
+            m.registerService(i, NsdManager.PROTOCOL_DNS_SD, dacpReg);
+        } catch (Exception e) { Log.w(TAG, "dacp " + e); }
+    }
+
+    int dacpPort() { return dacpSrv == null ? 0 : dacpSrv.getLocalPort(); }
+    String dacpId() { return dacpId; }
+
+    /* one request after another on a link (some speakers keep it open) */
+    private void dacpServe(Socket s) throws IOException {
+        InputStream in = s.getInputStream(); OutputStream out = s.getOutputStream();
+        for (int k = 0; k < 20; k++) {
+            String l0 = LanHttp.line(in); if (l0 == null || l0.length() > 500) return;
+            String ar = ""; int n = 0;
+            for (String l; (l = LanHttp.line(in)) != null && !l.isEmpty() && n++ < 40; ) if (l.toLowerCase(Locale.ROOT).startsWith("active-remote:")) ar = l.substring(14).trim();
+            Conn c = conn;
+            boolean ok = c != null && ar.equals(String.valueOf(c.remote));   /* only the speaker we gave the number to */
+            out.write(("HTTP/1.1 " + (ok ? "204 No Content" : "403 Forbidden") + "\r\nContent-Length: 0\r\n\r\n").getBytes(StandardCharsets.UTF_8)); out.flush();
+            String[] p = l0.split(" ");
+            if (ok && p.length > 1 && p[1].startsWith("/ctrl-int/1/")) remoteAsk(c, p[1].substring(12).split("[?]")[0]);
+        }
+    }
+
     static String db(int pct) { return pct <= 0 ? "-144.0" : String.format(Locale.ROOT, "%.2f", -30.0 + 30.0 * Math.min(100, pct) / 100.0); }
 
     /** a sound in the stream */
@@ -386,7 +455,7 @@ class RaopOut implements SpeakerOut {
             local = sock.getLocalAddress().getHostAddress();
             long sid = new SecureRandom().nextInt() & 0xFFFFFFFFL;
             uri = "rtsp://" + local + "/" + sid;
-            dacp = String.format(Locale.ROOT, "%016X", new SecureRandom().nextLong());
+            dacp = dacpId; dacpOn();
             ssrc = sid;
             control = new DatagramSocket(); timing = new DatagramSocket(); audio = new DatagramSocket();
             control.setSoTimeout(100); timing.setSoTimeout(200);
@@ -481,9 +550,15 @@ class RaopOut implements SpeakerOut {
                         else if (k.startsWith("server:")) srv = l.substring(7).trim();
                         else if (k.startsWith("content-length:")) len = Integer.parseInt(l.substring(15).trim());
                     }
-                    for (int i = 0; i < len; i++) if (ein.read() < 0) break;
+                    if (len < 0 || len > 1 << 20) break;
+                    byte[] bd = new byte[len]; int got = 0;
+                    while (got < len) { int k = ein.read(bd, got, len - got); if (k < 0) break; got += k; }
                     String r = "RTSP/1.0 200 OK\r\nContent-Length: 0\r\nAudio-Latency: 0\r\n" + (srv.isEmpty() ? "" : "Server: " + srv + "\r\n") + (cs.isEmpty() ? "" : "CSeq: " + cs + "\r\n") + "\r\n";
-                    eout.write(r.getBytes(StandardCharsets.UTF_8));
+                    eout.write(r.getBytes(StandardCharsets.UTF_8)); eout.flush();
+                    try {
+                        Object o = BPlist.read(bd);
+                        if (o instanceof Map && "sendMediaRemoteCommand".equals(((Map<?, ?>) o).get("type"))) remoteAsk(this, String.valueOf(((Map<?, ?>) o).get("value")));
+                    } catch (Exception e) { Log.d(TAG, "event " + e); }
                 }
             } catch (Exception e) { if (alive) Log.d(TAG, "events " + e); }
         }
@@ -603,7 +678,7 @@ class RaopOut implements SpeakerOut {
         private void stream() throws Exception {
             byte[] pcm = new byte[FPP * 4];
             startNs = System.nanoTime() - 1;
-            long quietSince = 0;
+            long quietSince = 0, pausedAt = 0;
             while (alive) {
                 if (!volSent) { volSent = true; int v = wantVol; if (v >= 0) try { rtsp("SET_PARAMETER", null, null, "text/parameters", ("volume: " + db(v) + "\r\n").getBytes(StandardCharsets.UTF_8)); } catch (Exception e) { Log.d(TAG, "volume " + e); } }
                 if (flushPending) {
@@ -642,7 +717,10 @@ class RaopOut implements SpeakerOut {
                         }
                     }
                 }
-                if (pz) { Thread.sleep(20); continue; }   /* paused: nothing sent, the speaker's buffer was flushed */
+                if (pz) {   /* paused: nothing sent, the speaker's buffer was flushed; let go after 10 minutes */
+                    if (pausedAt == 0) pausedAt = System.currentTimeMillis(); else if (System.currentTimeMillis() - pausedAt > 10 * 60000) break;
+                    Thread.sleep(20); continue; }
+                pausedAt = 0;
                 if (n < FPP) java.util.Arrays.fill(pcm, n * 4, FPP * 4, (byte) 0);
                 send(pcm);
                 head += FPP;

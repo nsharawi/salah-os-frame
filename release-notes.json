@@ -1,5 +1,6 @@
 {
  "en": [
+  "Pause, Play and Stop at the speaker now work on the device too: by voice, on the speaker or in its app. Nothing starts again by itself.",
   "Pause the TV no longer starts a paused video while the TV shows its screensaver.",
   "Every Google speaker and Nest Hub in a speaker group is now checked after each sound, so none is left muted.",
   "Power off in the Power menu now switches the device off. To turn an Onn frame on again, press the button on the back.",
@@ -44,6 +45,7 @@
   "The frame turns its Wi-Fi back on after setup, so it never gets stuck on Let’s get you connected."
  ],
  "ar": [
+  "الإيقاف المؤقت والتشغيل والإيقاف من مكبر الصوت تعمل الآن على الجهاز أيضًا: بالصوت أو من المكبر نفسه أو من تطبيقه. ولا يعود الصوت من تلقاء نفسه.",
   "لم يعد إيقاف التلفزيون مؤقتًا يُشغّل مقطعًا متوقفًا أثناء ظهور شاشة التوقف على التلفزيون.",
   "يتحقق الجهاز الآن بعد كل صوت من كل سماعة Google وشاشة Nest Hub في المجموعة، حتى لا تبقى أي منها مكتومة.",
   "أصبح خيار إيقاف التشغيل في قائمة الطاقة يوقف تشغيل الجهاز. لتشغيل جهاز Onn مجددًا، يُرجى الضغط على الزر الخلفي.",

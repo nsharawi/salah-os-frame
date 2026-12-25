@@ -10,6 +10,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -46,8 +50,45 @@ class BtOut {
     /** until when NavAccess may press Pair on Android's pairing box (a pairing this frame asked for) */
     static volatile long pairUntil;
 
-    BtOut(Context c, SharedPreferences p) {
-        ctx = c.getApplicationContext(); prefs = p;
+    /** told what a person asked at the speaker: Asked.PAUSE or Asked.PLAY (its buttons, "Alexa, pause") */
+    interface Ask { void did(String what); }
+    private final Ask ask;
+    private MediaSession ses;
+    private boolean sounding;
+
+    /* A Bluetooth speaker sends its buttons and its voice's "pause" to Android as media keys, and Android hands them to
+       the media session of the app that plays. The WebView has none, so this one stands for the page's sound while a
+       Bluetooth speaker is picked (Dean, Dec 2026). */
+    private void session() {
+        boolean want = !prefs.getString("btId", "").isEmpty();
+        if (!want) { if (ses != null) ses.setActive(false); return; }
+        if (ses == null) try {
+            ses = new MediaSession(ctx, "SalahOS");
+            ses.setCallback(new MediaSession.Callback() {
+                @Override public void onPause() { asked(Asked.PAUSE); }
+                @Override public void onStop() { asked(Asked.PAUSE); }
+                @Override public void onPlay() { asked(Asked.PLAY); }
+            }, h);
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            am.registerAudioPlaybackCallback(new AudioManager.AudioPlaybackCallback() {
+                @Override public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> l) { boolean on = !l.isEmpty(); if (on != sounding) { sounding = on; tellState(); } }
+            }, h);
+            sounding = !am.getActivePlaybackConfigurations().isEmpty();
+        } catch (Throwable t) { Log.w(TAG, "session: " + t); return; }
+        tellState(); ses.setActive(true);
+    }
+
+    private void asked(String w) { Log.i(TAG, "asked at the speaker: " + w); sounding = Asked.PLAY.equals(w) && sounding; tellState(); if (ask != null) ask.did(w); }
+
+    private void tellState() {
+        if (ses == null) return;
+        ses.setPlaybackState(new PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP)
+            .setState(sounding ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, sounding ? 1f : 0f).build());
+    }
+
+    BtOut(Context c, SharedPreferences p, Ask a) {
+        ctx = c.getApplicationContext(); prefs = p; ask = a;
         if (!ok()) return;
         try {
             ad().getProfileProxy(ctx, new BluetoothProfile.ServiceListener() {
@@ -56,6 +97,7 @@ class BtOut {
             }, BluetoothProfile.A2DP);
         } catch (Throwable t) { Log.w(TAG, "proxy: " + t); }
         listen();
+        h.post(this::session);
         h.postDelayed(keeper, 5000);
     }
 
@@ -208,6 +250,7 @@ class BtOut {
     void pick(String mac) {
         String was = prefs.getString("btId", "");
         prefs.edit().putString("btId", mac == null ? "" : mac).apply();
+        if (ok()) h.post(this::session);
         if (!was.isEmpty() && !was.equals(mac)) call("disconnect", was);
         if (mac != null && !mac.isEmpty()) call("connect", mac);
     }

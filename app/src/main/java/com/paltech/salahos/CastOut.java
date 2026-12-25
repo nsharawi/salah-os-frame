@@ -64,6 +64,7 @@ class CastOut implements SpeakerOut {
     private static final String NS_MEDIA = "urn:x-cast:com.google.cast.media";
     private static final String NS_PF = "urn:x-cast:app.salahos.asked";   /* our own player tells what a person asked at the speaker (cast.html) */
     private static final long HOLD_MS = 10 * 60000;   /* paused by a person: how long the speaker stays ours, so "play" there carries on */
+    private static final long MOVE_MS = 6000;   /* our player closed mid-sound: how long to look for it on another speaker before starting it again */
     private static final String NS_MZ = "urn:x-cast:com.google.cast.multizone";
     private static final long CHIME_MS = 1800;   /* the speaker's launch chime is over by then */
 
@@ -225,7 +226,7 @@ class CastOut implements SpeakerOut {
         final int t = ++tok;
         final JSONObject k = look; look = null;
         Conn c0 = conn;
-        if (c0 != null && c0.usable() && c0.dev.id.equals(id) && c0.app.equals(appFor(id, k))) c0.expect(t, url, start);
+        if (c0 != null && c0.usable() && c0.id.equals(id) && c0.app.equals(appFor(id, k)) && (!c0.moved || (k != null && k.optBoolean("media")))) c0.expect(t, url, start);   /* moved: only the Quran and the Library stay where they were moved to; the adhan and the reminders go to the chosen speaker */
         else {
             Conn l0 = leaving; leaving = null; if (l0 != null && l0 != c0) l0.close(true);
             /* another speaker: the one playing now carries on until the new one plays (Play on changed mid-sound) */
@@ -263,7 +264,7 @@ class CastOut implements SpeakerOut {
     /** Sets the speaker's volume now (Settings slider): on the open connection, or by a short one. */
     public void volume(final String id, final int vol) {
         Conn c = conn;
-        if (c != null && c.alive && c.dev.id.equals(id)) { c.setVol(vol / 100.0); c.volChanged = true; return; }   /* live, for this sound only: the speaker's own level comes back when our sound is over */
+        if (c != null && c.alive && c.id.equals(id)) { c.setVol(vol / 100.0); c.volChanged = true; return; }   /* live, for this sound only: the speaker's own level comes back when our sound is over */
         work.execute(new Runnable() { @Override public void run() {
             Dev d = where(id); if (d == null) return;
             try (Link l = new Link(d)) { l.send("receiver-0", NS_RECV, new JSONObject().put("type", "SET_VOLUME").put("requestId", 1).put("volume", new JSONObject().put("level", vol / 100.0))); }
@@ -437,7 +438,7 @@ class CastOut implements SpeakerOut {
     }
 
     private final class Conn implements Runnable {
-        final Dev dev; final String id; volatile String app; volatile JSONObject look;
+        final Dev dev; final String id; final boolean moved;   /* moved: the sound was moved here at the speaker (movedTo); id stays the chosen speaker's */ volatile String app; volatile JSONObject look;
         volatile boolean alive = true, closed;
         volatile int tok; volatile String url = "", st = "connecting";
         volatile double pos, dur, rate = 1; volatile long posAt;
@@ -469,7 +470,17 @@ class CastOut implements SpeakerOut {
         boolean screen() { if (dev.screen) return true; for (Dev m : members) if (m.screen) return true; return false; }
         final Object ready = new Object();
 
-        Conn(String i, JSONObject k) { id = i; look = k; app = appFor(i, k); Dev d = where(i); dev = d != null ? d : new Dev(); if (d == null) dev.id = i; new Thread(this, "cast-conn").start(); }
+        Conn(String i, JSONObject k) { id = i; look = k; app = appFor(i, k); Dev d = where(i); dev = d != null ? d : new Dev(); if (d == null) dev.id = i; moved = false; new Thread(this, "cast-conn").start(); }
+
+        /** follows a sound that was moved to another speaker: joins our player there, which already plays it */
+        Conn(Conn from, Dev to) {
+            id = from.id; look = from.look; app = from.app; dev = to; moved = true; launched = true;
+            tok = from.tok; url = from.url; pos = from.pos; posAt = from.posAt; dur = from.dur; rate = from.rate; st = from.isOn() ? "buffering" : "paused";
+            lt = from.lt; lu = from.lu; ltitle = from.ltitle; lnext = from.lnext; lvol = from.lvol; played = true; retried = true;
+            wantPause = from.wantPause; held = from.held; talks = from.talks; pauseThere = from.wantPause && from.isOn();   /* paused on the frame while we looked for it */
+            itemUrl.putAll(from.itemUrl);
+            new Thread(this, "cast-conn").start();
+        }
 
         /** the page's newest sound; until the speaker says otherwise it is connecting */
         void expect(int t, String u, double start) {
@@ -481,7 +492,7 @@ class CastOut implements SpeakerOut {
         /* still worth reusing: connecting, or the speaker is on a sound (playing, buffering or paused). Once it has
            finished and gone quiet the receiver app may close itself at any moment, so a new sound opens a new link. */
         boolean usable() {
-            if (!alive || closed) return false;
+            if (!alive || closed || looking) return false;
             /* the app is still up on the speaker (it says so when it closes): the next sound reuses it. Opening a new
                link instead STOPs this one, which can close the app under the new link (a gap, or the sound falls back
                to the frame), and every relaunch costs a muted start. */
@@ -513,7 +524,7 @@ class CastOut implements SpeakerOut {
            pause it doesn't name is the speaker's own (a group stalling between loads) and plays on. Google's player can't
            say: there a pause in the middle of steady playing is a person's; on a group, which also pauses by itself, only
            when it comes again right after we played on. playingAt: since when it has played steadily (0 = not). */
-        volatile boolean talks, held, gone; volatile long playingAt, askedStop;
+        volatile boolean talks, held, gone, looking, pauseThere; volatile long playingAt, askedStop;
 
         private boolean byPerson(long now) {
             if (talks || playingAt == 0 || (rdur > 0 && rdur - rpos < 2)) return false;
@@ -543,6 +554,63 @@ class CastOut implements SpeakerOut {
                     .put("customData", new JSONObject().put("pf", 1)));   /* we had just played on over it */
             } else if (Asked.PLAY.equals(w)) { if (wantPause) asked(w); }
             else if (Asked.STOP.equals(w) && (isOn() || "paused".equals(st))) askedStop = System.currentTimeMillis();   /* its media or app closes next */
+        }
+
+        /** Our app closed in the middle of a sound: was the sound moved to another speaker (the Google Home app, "Hey Google,
+            move this to the kitchen"; Dean, 24 Dec 2026)? Google then runs our player there with the same sound and tells
+            the frame nothing. Asks every speaker we know for up to ms; the one that has our sound, or null. Without this the
+            frame started a second copy on the first speaker, and the moved one was out of its reach. */
+        private Dev movedTo(long ms) {
+            scan();   /* two speakers picked together there become a new group */
+            final boolean on = isOn(); final long end = System.currentTimeMillis() + ms;
+            final Dev[] hit = new Dev[1]; final java.util.Set<String> asked = new java.util.HashSet<>();
+            while (System.currentTimeMillis() < end && hit[0] == null && !closed && conn == this) {
+                java.util.List<Dev> all = new java.util.ArrayList<>(devs.values()); all.add(dev);
+                for (final Dev d : all) if (d.host != null && asked.add(d.host + ":" + d.port)) new Thread(new Runnable() { @Override public void run() {
+                    while (System.currentTimeMillis() < end && hit[0] == null && !closed) {
+                        try { if (hasOurs(d, on)) { synchronized (hit) { if (hit[0] == null) hit[0] = d; } return; } } catch (Exception ignored) { }
+                        try { Thread.sleep(700); } catch (InterruptedException ignored) { }
+                    }
+                } }, "cast-find").start();
+                try { Thread.sleep(100); } catch (InterruptedException ignored) { }
+            }
+            return closed || conn != this ? null : hit[0];
+        }
+
+        /** is our player on this speaker with the sound we lost (playing, or also paused when ours was)? */
+        private boolean hasOurs(Dev d, boolean on) throws Exception {
+            try (Link l = new Link(d)) {
+                final int rq = 7100 + VOL_ASK.incrementAndGet() % 1000; String tr = null;
+                l.send("receiver-0", NS_RECV, new JSONObject().put("type", "GET_STATUS").put("requestId", rq));
+                for (long end = System.currentTimeMillis() + 2000; System.currentTimeMillis() < end; ) {
+                    String[] r = l.read(); if (r == null) continue;
+                    JSONObject j = new JSONObject(r[2]);
+                    if (tr == null) {
+                        if (j.optInt("requestId") != rq || !"RECEIVER_STATUS".equals(j.optString("type"))) continue;
+                        JSONObject s = j.optJSONObject("status"); JSONArray a = s == null ? null : s.optJSONArray("applications");
+                        for (int i = 0; a != null && i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && app.equals(o.optString("appId")) && !o.optString("transportId").equals(transport)) tr = o.optString("transportId"); }
+                        if (tr == null || tr.isEmpty()) return false;
+                        l.send(tr, NS_CONN, new JSONObject().put("type", "CONNECT"));
+                        l.send(tr, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", rq + 1000));
+                    } else if ("MEDIA_STATUS".equals(j.optString("type"))) {
+                        JSONArray a = j.optJSONArray("status"); JSONObject s = a == null ? null : a.optJSONObject(0); if (s == null) return false;
+                        String ps = s.optString("playerState"); JSONObject md = s.optJSONObject("media"); String u = md == null ? "" : md.optString("contentId");
+                        return ("PLAYING".equals(ps) || "BUFFERING".equals(ps) || (!on && "PAUSED".equals(ps))) && !u.isEmpty() && (u.equals(url) || itemUrl.containsValue(u));
+                    }
+                }
+            }
+            return false;
+        }
+
+        /** carries on with the sound where it was moved to; true when it was */
+        private boolean follow(long ms) {
+            if (isOn()) { pos = Math.max(0, pos + ("playing".equals(st) ? (System.currentTimeMillis() - posAt) / 1000.0 * rate : 0)); posAt = System.currentTimeMillis(); st = "buffering"; }
+            looking = true;   /* a new sound asked meanwhile opens its own link */
+            Dev to = movedTo(ms);
+            synchronized (CastOut.this) { if (closed || conn != this) return true; if (to == null) return false; conn = new Conn(this, to); }
+            sessionId = null;   /* never stop it: a moved session can keep its id */
+            Log.i(TAG, "moved to " + to.name + ": following");
+            return true;
         }
 
         /** our app closed while it played: is another app on the speaker now (someone's music)? */
@@ -738,7 +806,7 @@ class CastOut implements SpeakerOut {
             wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false; wantPause = false; held = false; playingAt = 0; askedStop = 0; kicks = 0;
             if (!up()) { Log.w(TAG, "load: the app never came up"); if (t == tok && !retry()) st = "error"; return; }
             try {
-                if (vol >= 0 && volDone) quietVol(vol / 100.0);   /* still muted for the launch, if it was: no tone */
+                if (vol >= 0 && volDone && !moved) quietVol(vol / 100.0);   /* still muted for the launch, if it was: no tone */
                 unmute();
                 if (!took(u)) {
                     JSONArray items = new JSONArray().put(item(u, title, start));
@@ -802,6 +870,7 @@ class CastOut implements SpeakerOut {
                     if (NS_BEAT.equals(m[0]) && "PING".equals(type)) { link.send(m[1], NS_BEAT, new JSONObject().put("type", "PONG")); continue; }
                     if ("CLOSE".equals(type) && m[1].equals(transport)) {
                         Log.i(TAG, "app closed on the speaker (" + st + ")");
+                        if ((isOn() || "paused".equals(st)) && askedStop == 0 && follow(!isOn() ? 3000 : taken() ? 2000 : MOVE_MS)) { close(true); return; }
                         if ((isOn() || "paused".equals(st)) && (askedStop > 0 || (isOn() && taken()))) { stoppedThere(); break; }
                         if ("paused".equals(st)) break;   /* paused, then let go by the speaker: the page keeps its place */
                         midLost = isOn(); if (!midLost) st = "ended"; break; }
@@ -818,19 +887,22 @@ class CastOut implements SpeakerOut {
                         boolean ours = false;
                         if (apps != null) for (int k = 0; k < apps.length(); k++) {
                             JSONObject a = apps.getJSONObject(k);
-                            if (!app.equals(a.optString("appId"))) continue;
+                            if (!app.equals(a.optString("appId")) || (transport != null && !transport.equals(a.optString("transportId")))) continue;   /* our player again under another address: the sound was moved back here */
                             ours = true;
                             if (transport == null) {
                                 transport = a.optString("transportId"); sessionId = a.optString("sessionId");
                                 link.send(transport, NS_CONN, new JSONObject().put("type", "CONNECT"));
+                                if (moved) link.send(transport, NS_MEDIA, new JSONObject().put("type", "GET_STATUS").put("requestId", ++req));   /* it plays already: where is it */
                                 synchronized (ready) { ready.notifyAll(); }
                             }
                         }
                         if (transport != null && !ours && apps != null) {   /* someone else took the speaker, or the app went away by itself */
                             Log.i(TAG, "app gone from the speaker (" + apps.length() + " other apps, " + st + ")");
+                            if ((isOn() || "paused".equals(st)) && askedStop == 0 && follow(!isOn() ? 3000 : apps.length() > 0 ? 2000 : MOVE_MS)) { close(true); return; }
                             if ((isOn() || "paused".equals(st)) && (askedStop > 0 || apps.length() > 0)) { stoppedThere(); break; }
                             if ("paused".equals(st)) break;
                             midLost = apps.length() == 0 && isOn(); if (!midLost) st = "ended"; break; }
+                        if (moved && !ours && transport == null) { midLost = isOn(); break; }   /* gone again before we got there */
                         if (!ours && !launched && !launchWait) {   /* not running yet: launch it (muted, for no chime) */
                             if (volDone && !wasMuted && mzAsked && !mzDone) launchWait = true; else launch(volDone && !wasMuted);
                         }
@@ -848,6 +920,7 @@ class CastOut implements SpeakerOut {
                         if (a == null || a.length() == 0) continue;
                         JSONObject s = a.getJSONObject(0);
                         mediaSession = s.optLong("mediaSessionId", mediaSession);
+                        if (pauseThere) { pauseThere = false; link.send(transport, NS_MEDIA, new JSONObject().put("type", "PAUSE").put("requestId", ++req).put("mediaSessionId", mediaSession).put("customData", new JSONObject().put("pf", 1))); }
                         if (resend != null) { JSONObject r = resend; resend = null; r.put("mediaSessionId", mediaSession).put("requestId", ++req); link.send(transport, NS_MEDIA, r); }
                         JSONArray items = s.optJSONArray("items");
                         if (items != null) for (int k = 0; k < items.length(); k++) { JSONObject it = items.getJSONObject(k); JSONObject md = it.optJSONObject("media");

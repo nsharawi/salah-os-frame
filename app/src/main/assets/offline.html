@@ -1088,9 +1088,10 @@ svg.ms, svg.ms path { fill: currentColor !important; stroke: none !important; }
      opens app.salahos.com/ble in Chrome; then the six figures once the phone has connected, as before;
      then the network being joined. Returns false when this frame has no Bluetooth to offer either.
   */
-  /* A soft two-note chime when the frame is ready for a phone, and when one connects (the Nest Hub's cues). Made here,
-     no file; quiet, and nothing at all if the frame's sound is off or the browser refuses. */
+  /* A soft two-note chime when the frame is ready for a phone, and when one connects (the Nest Hub's cues). Made by the
+     app (HostControl.chime), or here where it can't; quiet, and nothing at all if the frame's sound is off or the browser refuses. */
   function chime(n) {
+    try { if (F && F.chime) { F.chime(n); return; } } catch (e) { }   /* the display app plays it from memory, so a busy page can't make it stutter */
     try {
       var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
       var ctx = chime.c || (chime.c = new A()), now = ctx.currentTime;

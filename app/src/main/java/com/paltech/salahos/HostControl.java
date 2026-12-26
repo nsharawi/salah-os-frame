@@ -735,6 +735,35 @@ public class HostControl {
         }).start();
     }
 
+    /** Setup's soft chimes (1 ready for a phone, 2 paired, 3 connected), drawn whole into memory before they play: made live in
+        the page, they stuttered whenever the page or the Wi-Fi was busy (Dean, 26 Dec 2026). */
+    @JavascriptInterface
+    public void chime(int n) {
+        final double[] hz = n == 3 ? new double[] { 523.25, 659.25, 783.99 } : n == 2 ? new double[] { 659.25, 987.77 } : new double[] { 523.25, 783.99 };
+        new Thread(() -> {
+            android.media.AudioTrack t = null;
+            try {
+                final int rate = 48000, lead = rate / 5, gap = (int) (rate * 0.18), one = rate;   /* 0.2 s of silence first: the output wakes in it */
+                short[] pcm = new short[lead + gap * (hz.length - 1) + one + rate / 10];
+                double[] mix = new double[pcm.length];
+                for (int k = 0; k < hz.length; k++) for (int i = 0; i < one; i++) {
+                    double s = i / (double) rate, env = s < 0.02 ? 0.18 * s / 0.02 : 0.18 * Math.pow(0.0001 / 0.18, Math.min(1, (s - 0.02) / 0.88));
+                    if (i > one - 960) env *= (one - i) / 960.0;
+                    mix[lead + gap * k + i] += Math.sin(2 * Math.PI * hz[k] * s) * env;
+                }
+                for (int i = 0; i < pcm.length; i++) pcm[i] = (short) (Math.max(-1, Math.min(1, mix[i])) * Short.MAX_VALUE);
+                t = new android.media.AudioTrack.Builder()
+                        .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                        .setAudioFormat(new android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length * 2).build();
+                t.write(pcm, 0, pcm.length);
+                t.play();
+                Thread.sleep(pcm.length * 1000L / rate + 400);
+            } catch (Throwable e) { android.util.Log.w("SalahOS", "chime: " + e);
+            } finally { if (t != null) try { t.release(); } catch (Throwable ignored) { } }
+        }, "chime").start();
+    }
+
     /** True while the arch, or the fade from it, still covers the page. */
     @JavascriptInterface
     public boolean opening() { return act.opening; }

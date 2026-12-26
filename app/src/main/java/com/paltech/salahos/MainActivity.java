@@ -438,6 +438,7 @@ public class MainActivity extends Activity {
         selfTest = new SelfTest(this);
         engine = Engine.main(this, host, new Engine.Events() {
             @Override public void started(String url) {
+                if (url != null && url.startsWith("https://")) siteStarted = true;
                 host.trusted = ours(url);
                 host.local = url != null && url.startsWith("file:///android_asset/");
             }
@@ -614,7 +615,7 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         if (web == null || isFinishing()) { homing = false; return; }
                         long waited = SystemClock.elapsedRealtime() - from;
-                        if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; engine.load(homeUrl()); }
+                        if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; goSite(); }
                         else if (waited > 15000) { homing = false; if (offline) ui.postDelayed(retry, RETRY_MS); }
                         else ui.postDelayed(this, 400);
                     }
@@ -623,6 +624,44 @@ public class MainActivity extends Activity {
         });
     }
     private boolean homing;
+
+    /** The site, from setup's own screen: that screen stays up as a still picture until the site has its words, then fades.
+        The site's empty page showed for two seconds in between (bench MWE, 26 Dec 2026). */
+    private android.widget.ImageView held;
+    private void goSite() {
+        if (!handoff || held != null || !shown) { engine.load(homeUrl()); return; }
+        engine.capture(root.getWidth(), root.getHeight(), b -> {
+            if (web == null || isFinishing()) return;
+            if (b != null) {
+                held = new android.widget.ImageView(this);
+                held.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                held.setImageBitmap(b);
+                root.addView(held, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            }
+            textSince = 0; siteStarted = false;
+            engine.load(homeUrl());
+            if (held != null) letGo(SystemClock.elapsedRealtime());
+        });
+    }
+
+    private void letGo(final long from) {
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (held == null) return;
+                if (web == null || isFinishing()) { root.removeView(held); held = null; return; }
+                long now = SystemClock.elapsedRealtime();
+                if (now - from > 12000 || loadFailed || (textSince > 0 && now - textSince > 400)) {
+                    final android.widget.ImageView h = held;
+                    h.animate().alpha(0f).setDuration(400).withEndAction(() -> { root.removeView(h); if (held == h) held = null; }).start();
+                    return;
+                }
+                /* the setup page still has its own words until the site's page has begun */
+                if (siteStarted) askSettled();
+                ui.postDelayed(this, 200);
+            }
+        }, 200);
+    }
+    private boolean siteStarted;
 
     /** On a network that Android has checked really leads to the internet. */
     private boolean usable() {

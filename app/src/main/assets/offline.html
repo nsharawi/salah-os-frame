@@ -1115,8 +1115,11 @@ svg.ms, svg.ms path { fill: currentColor !important; stroke: none !important; }
   }
   /* "Connected to Wi-Fi" has been read and nothing on the page moves: the app may take its picture and load the site (MainActivity.goSite) */
   window.salahCalm = function () { return SC.k === 'joined' && Date.now() - SC.at > 3000; };
-  /* the opening (the arch) still covers this page: no sound under it (Dean, 25 Dec 2026) */
-  function covered() { try { return !!(F && F.opening && F.opening()); } catch (e) { return false; } }
+  /* the opening (the arch) still covers this page, or has only just gone: no sound under it (Dean, 25 Dec 2026). The panel
+     runs behind the app's own clock while the page is busy (MWE, 26 Dec 2026: 1.6 s), so the page is seen at rest first */
+  var clearAt = 0;
+  function covered() { try { if (F && F.opening && F.opening()) { clearAt = 0; return true; } } catch (e) { }
+    if (!clearAt) clearAt = Date.now(); return Date.now() - clearAt < 2000; }
   function bleTick() {
     if (!F || !F.bleBegin) return false;
     if (!BLE) { BLE = true; try { F.bleBegin(); } catch (e) { } }

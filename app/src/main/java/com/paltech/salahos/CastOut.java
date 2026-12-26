@@ -476,7 +476,7 @@ class CastOut implements SpeakerOut {
         Conn(Conn from, Dev to) {
             id = from.id; look = from.look; app = from.app; dev = to; moved = true; launched = true;
             tok = from.tok; url = from.url; pos = from.pos; posAt = from.posAt; dur = from.dur; rate = from.rate; st = from.isOn() ? "buffering" : "paused";
-            lt = from.lt; lu = from.lu; ltitle = from.ltitle; lnext = from.lnext; lvol = from.lvol; played = true; retried = true;
+            lt = from.lt; lu = from.lu; ltitle = from.ltitle; lnext = from.lnext; lvol = from.lvol; played = true; begun = 1; retried = true;
             wantPause = from.wantPause; held = from.held; talks = from.talks; pauseThere = from.wantPause && from.isOn();   /* paused on the frame while we looked for it */
             itemUrl.putAll(from.itemUrl);
             new Thread(this, "cast-conn").start();
@@ -524,7 +524,12 @@ class CastOut implements SpeakerOut {
            pause it doesn't name is the speaker's own (a group stalling between loads) and plays on. Google's player can't
            say: there a pause in the middle of steady playing is a person's; on a group, which also pauses by itself, only
            when it comes again right after we played on. playingAt: since when it has played steadily (0 = not). */
-        volatile boolean talks, held, gone, looking, pauseThere; volatile long playingAt, askedStop;
+        volatile boolean talks, held, gone, looking, pauseThere; volatile long playingAt, askedStop, begun;   /* begun: when this sound was first heard */
+
+        /* "Hey Google, stop" on a speaker group just closes our player, with no word of who asked (bench, 25 Dec 2026: the
+           Quran started again 6 s later). A dropped link looks different (it breaks, resumeMid), so a player closed on a
+           sound that was well under way was stopped by a person; only one that closes as it starts is started again. */
+        private boolean underWay() { return begun > 0 && System.currentTimeMillis() - begun > 3000; }
 
         private boolean byPerson(long now) {
             if (talks || playingAt == 0 || (rdur > 0 && rdur - rpos < 2)) return false;
@@ -803,7 +808,7 @@ class CastOut implements SpeakerOut {
 
         void load(int t, String u, String title, int vol, double start, String next) {
             if (t != tok || t != CastOut.this.tok) return;   /* a newer sound already asked, or the page stopped it */
-            wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false; wantPause = false; held = false; playingAt = 0; askedStop = 0; kicks = 0;
+            wantVol = vol; lt = t; lu = u; ltitle = title; lvol = vol; lstart = start; lnext = next; played = false; wantPause = false; held = false; playingAt = 0; askedStop = 0; begun = 0; kicks = 0;
             if (!up()) { Log.w(TAG, "load: the app never came up"); if (t == tok && !retry()) st = "error"; return; }
             try {
                 if (vol >= 0 && volDone && !moved) quietVol(vol / 100.0);   /* still muted for the launch, if it was: no tone */
@@ -870,8 +875,9 @@ class CastOut implements SpeakerOut {
                     if (NS_BEAT.equals(m[0]) && "PING".equals(type)) { link.send(m[1], NS_BEAT, new JSONObject().put("type", "PONG")); continue; }
                     if ("CLOSE".equals(type) && m[1].equals(transport)) {
                         Log.i(TAG, "app closed on the speaker (" + st + ")");
+                        boolean way = underWay();
                         if ((isOn() || "paused".equals(st)) && askedStop == 0 && follow(!isOn() ? 3000 : taken() ? 2000 : MOVE_MS)) { close(true); return; }
-                        if ((isOn() || "paused".equals(st)) && (askedStop > 0 || (isOn() && taken()))) { stoppedThere(); break; }
+                        if ((isOn() || "paused".equals(st)) && (askedStop > 0 || (isOn() && (way || taken())))) { stoppedThere(); break; }
                         if ("paused".equals(st)) break;   /* paused, then let go by the speaker: the page keeps its place */
                         midLost = isOn(); if (!midLost) st = "ended"; break; }
                     if (NS_PF.equals(m[0])) { told(j.optString("ask")); continue; }
@@ -898,8 +904,9 @@ class CastOut implements SpeakerOut {
                         }
                         if (transport != null && !ours && apps != null) {   /* someone else took the speaker, or the app went away by itself */
                             Log.i(TAG, "app gone from the speaker (" + apps.length() + " other apps, " + st + ")");
+                            boolean way = underWay() && isOn();
                             if ((isOn() || "paused".equals(st)) && askedStop == 0 && follow(!isOn() ? 3000 : apps.length() > 0 ? 2000 : MOVE_MS)) { close(true); return; }
-                            if ((isOn() || "paused".equals(st)) && (askedStop > 0 || apps.length() > 0)) { stoppedThere(); break; }
+                            if ((isOn() || "paused".equals(st)) && (askedStop > 0 || way || apps.length() > 0)) { stoppedThere(); break; }
                             if ("paused".equals(st)) break;
                             midLost = apps.length() == 0 && isOn(); if (!midLost) st = "ended"; break; }
                         if (moved && !ours && transport == null) { midLost = isOn(); break; }   /* gone again before we got there */
@@ -958,7 +965,7 @@ class CastOut implements SpeakerOut {
                         boolean mine = ciUrl == null ? !"ended".equals(st) : ciUrl.equals(url);
                         if (!mine) continue;
                         if (rs.length() > 0 && !("connecting".equals(st) && "ended".equals(rs))) st = rs;
-                        if ("playing".equals(st)) played = true;
+                        if ("playing".equals(st)) { played = true; if (begun == 0) begun = nw; }
                         pos = rpos; posAt = rposAt; dur = rdur;
                     } else if ("LOAD_FAILED".equals(type) || "LAUNCH_ERROR".equals(type) || "INVALID_REQUEST".equals(type)) {
                         /* only a refused LOAD or LAUNCH fails the sound: a refused status, queue, seek or rate request

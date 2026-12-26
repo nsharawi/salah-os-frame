@@ -331,6 +331,8 @@ public class MainActivity extends Activity {
     private android.webkit.WebView intro;
     private boolean introLoaded;
     private boolean walking;
+    /** Until the opening is off the page: the page plays no sound under it (HostControl.opening). */
+    volatile boolean opening = true;
     private boolean shown;      /* the page has been faded up; it is not done twice */
     private Drawable mark;      /* the window's backing, the mark on black */
     private long startedAt;
@@ -377,6 +379,8 @@ public class MainActivity extends Activity {
             android.content.SharedPreferences fp = getSharedPreferences("frame", MODE_PRIVATE);
             long code = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
             long had = fp.getLong("synced_code", 0);
+            /* a new or reset frame has no settings at the old address to hand over */
+            if (had == 0) fp.edit().putBoolean(MOVED, true).apply();
             if (had != code) {
                 fp.edit().putLong("synced_code", code).commit();
                 /* After an update (not the first install) the whole frame restarts once, the way a phone
@@ -428,21 +432,25 @@ public class MainActivity extends Activity {
 
         host = new HostControl(this);
         host.firstVolume();
+        host.firstBrightness();
         host.applySaved();
         tech = new Tech(this);
         selfTest = new SelfTest(this);
         engine = Engine.main(this, host, new Engine.Events() {
             @Override public void started(String url) {
+                if (url != null && url.startsWith("https://")) siteStarted = true;
                 host.trusted = ours(url);
                 host.local = url != null && url.startsWith("file:///android_asset/");
             }
             /* A page out of this app is real whatever the site did; loadFailed only tells us
                the site's own address came back as a failure. */
-            @Override public void visible(String url) { if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) showPage(); }
+            @Override public void visible(String url) { if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) { uncover(); showPage(); } }
             @Override public void finished(String url) { pageFinished(url); }
             @Override public void failed() {
+                /* the browser's own "Webpage not available" is never seen: the page is hidden until a real one is painted */
+                if (web != null) web.setVisibility(View.INVISIBLE);
                 /* Joined but not yet through to the internet right after a start: keep the mark up and keep waiting. */
-                if (SystemClock.elapsedRealtime() < bootWaitUntil) { if (!netWaiting) waitForNetwork(bootWaitUntil); return; }
+                if (SystemClock.elapsedRealtime() < bootWaitUntil) { loadFailed = true; if (!netWaiting) waitForNetwork(bootWaitUntil); return; }
                 goOffline();
             }
             @Override public void gone() { ui.post(new Runnable() { @Override public void run() { recreate(); } }); }
@@ -536,6 +544,7 @@ public class MainActivity extends Activity {
 
     private void pageFinished(String url) {
         if (url != null && url.startsWith("https://") && !loadFailed) {
+            uncover();
             offline = false;
             /* The site came up, so this frame has a working network: from now on a start without
                one is "the Wi-Fi is still rejoining", not "never set up". Joining through the frame's
@@ -557,6 +566,8 @@ public class MainActivity extends Activity {
         }
         showPage();
     }
+
+    private void uncover() { if (web != null && web.getVisibility() != View.VISIBLE) web.setVisibility(View.VISIBLE); }
 
     private void waitForNetwork(final long until) {
         netWaiting = true;
@@ -604,8 +615,8 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         if (web == null || isFinishing()) { homing = false; return; }
                         long waited = SystemClock.elapsedRealtime() - from;
-                        if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; engine.load(homeUrl()); }
-                        else if (waited > 15000) homing = false;
+                        if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; goSite(); }
+                        else if (waited > 15000) { homing = false; if (offline) ui.postDelayed(retry, RETRY_MS); }
                         else ui.postDelayed(this, 400);
                     }
                 });
@@ -613,6 +624,74 @@ public class MainActivity extends Activity {
         });
     }
     private boolean homing;
+
+    /** The site, from setup's own screen: that screen stays up as a still picture until the site has its words, then fades.
+        The site's empty page showed for two seconds in between (bench MWE, 26 Dec 2026). */
+    private android.widget.ImageView held;
+    private void goSite() {
+        if (!handoff || held != null || !shown) { engine.load(homeUrl()); return; }
+        calm = false;
+        goWhenCalm(SystemClock.elapsedRealtime());
+    }
+
+    /** "Connected to Wi-Fi" is on the screen and at rest first (offline.html salahCalm), 9 s at most: the picture was once
+        taken while the words before it were still moving (bench MWE, 26 Dec 2026). */
+    private boolean calm;
+    private boolean going;
+    private void goWhenCalm(final long from) {
+        if (going) return;
+        going = true;
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (web == null || isFinishing()) { going = false; return; }
+                if (calm || SystemClock.elapsedRealtime() - from > 9000) { going = false; if (calm) holdAndGo(); else engine.load(homeUrl()); return; }
+                try { engine.eval("!!(window.salahCalm&&salahCalm())", v -> { if ("true".equals(v)) calm = true; }); } catch (Throwable ignored) { }
+                ui.postDelayed(this, 250);
+            }
+        });
+    }
+
+    /** What the panel really shows (PixelCopy), not a second drawing of the page, which came out distorted. */
+    private void holdAndGo() {
+        final android.graphics.Bitmap pic = android.graphics.Bitmap.createBitmap(root.getWidth(), root.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+        final int[] at = new int[2];
+        root.getLocationInWindow(at);
+        final java.util.function.Consumer<android.graphics.Bitmap> go = b -> {
+            if (web == null || isFinishing()) return;
+            if (b != null) {
+                held = new android.widget.ImageView(this);
+                held.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                held.setImageBitmap(b);
+                root.addView(held, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            }
+            textSince = 0; siteStarted = false;
+            engine.load(homeUrl());
+            if (held != null) letGo(SystemClock.elapsedRealtime());
+        };
+        try {
+            android.view.PixelCopy.request(getWindow(), new android.graphics.Rect(at[0], at[1], at[0] + pic.getWidth(), at[1] + pic.getHeight()), pic,
+                    r -> go.accept(r == android.view.PixelCopy.SUCCESS ? pic : null), ui);
+        } catch (Throwable t) { go.accept(null); }
+    }
+
+    private void letGo(final long from) {
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (held == null) return;
+                if (web == null || isFinishing()) { root.removeView(held); held = null; return; }
+                long now = SystemClock.elapsedRealtime();
+                if (now - from > 12000 || loadFailed || (textSince > 0 && now - textSince > 400)) {
+                    final android.widget.ImageView h = held;
+                    h.animate().alpha(0f).setDuration(400).withEndAction(() -> { root.removeView(h); if (held == h) held = null; }).start();
+                    return;
+                }
+                /* the setup page still has its own words until the site's page has begun */
+                if (siteStarted) askSettled();
+                ui.postDelayed(this, 200);
+            }
+        }, 200);
+    }
+    private boolean siteStarted;
 
     /** On a network that Android has checked really leads to the internet. */
     private boolean usable() {
@@ -737,6 +816,7 @@ public class MainActivity extends Activity {
                 root.removeView(intro);
                 intro.destroy();
                 intro = null;
+                opening = false;
                 getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
             }
         }, INTRO_MS);
@@ -766,6 +846,7 @@ public class MainActivity extends Activity {
                         root.setBackgroundColor(PAGE_BG);
                         getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
                         mark = null;
+                        opening = false;
                     }
                 }).start();
             }
@@ -841,12 +922,9 @@ public class MainActivity extends Activity {
         handoff = true;
         host.note("joined", "a network from the phone over Bluetooth");
         ui.postDelayed(BleSetup::stop, 4000);   /* time for the phone to read "joined" and the pair code */
-        ui.post(new Runnable() {
-            @Override public void run() {
-                loadFailed = false;
-                if (engine != null) engine.load(homeUrl());
-            }
-        });
+        /* joined comes a second or two before the internet does: asking for the site at once showed the browser's error
+           page for a moment (bench MWE, 25 Dec 2026). The screen says Connected meanwhile. */
+        tryHome();
     }
 
     /** The phone sent a network and the frame joined it: try the site again straight away. */

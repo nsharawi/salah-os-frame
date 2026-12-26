@@ -135,7 +135,7 @@ public class HostControl {
         quran = new QuranStore(a);
         cast = new Speakers(a, prefs);
         remote = new RemoteServer(a, this, prefs);
-        bt = new BtOut(a, prefs);
+        bt = new BtOut(a, prefs, a::askedAtSpeaker);
         tv = new TvOut(a, prefs);
         try {
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);

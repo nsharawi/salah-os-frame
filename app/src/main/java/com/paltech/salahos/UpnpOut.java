@@ -347,6 +347,10 @@ class UpnpOut implements SpeakerOut {
         double lastRel = -1;
         int before = -1, fails;
         boolean played; long loadAt, quietSince;
+        /* A person paused, played on or stopped at the speaker (its app, its buttons, its voice; Dean, Dec 2026): it changed
+           without us asking. cmdAt: when we last asked for something (its answer may lag, so nothing is read into it just
+           after); playingAt: since when it has played steadily; taken: something else plays there now. */
+        volatile boolean wantPause, held, taken; volatile long cmdAt, playingAt;
         volatile boolean starting;   /* seeking to the start point: what the speaker says until then is not reported */
 
         Conn(String i) { id = i; Thread th = new Thread(this, "upnp-conn"); th.setDaemon(true); th.start(); }
@@ -375,18 +379,22 @@ class UpnpOut implements SpeakerOut {
         void act(String a) {
             Dev d = dev; if (d == null) return;
             if ("Pause".equals(a) && !"playing".equals(st) && !"buffering".equals(st)) return;
+            wantPause = "Pause".equals(a); if (!wantPause) held = false; playingAt = 0; cmdAt = System.currentTimeMillis();
             try { if ("Play".equals(a)) soap(d.avt, d.avtType, "Play", "InstanceID", "0", "Speed", "1"); else soap(d.avt, d.avtType, a, "InstanceID", "0"); }
             catch (Exception e) { Log.w(TAG, a + " " + e); }
+            cmdAt = System.currentTimeMillis();
         }
 
         void seekTo(double s) {
             Dev d = dev; if (d == null) return;
+            playingAt = 0; cmdAt = System.currentTimeMillis();
             try { soap(d.avt, d.avtType, "Seek", "InstanceID", "0", "Unit", "REL_TIME", "Target", hms(s)); pos = s; posAt = System.currentTimeMillis(); lastRel = -1; }
             catch (Exception e) { Log.w(TAG, "seek " + e); }
         }
 
         void load(int t, String u, String title, int vol, double start, String next) {
             if (t != tok || t != UpnpOut.this.tok) return;
+            wantPause = false; held = false; playingAt = 0; cmdAt = System.currentTimeMillis();
             try {
                 if (dev == null) {
                     Dev d = target(id);
@@ -420,6 +428,23 @@ class UpnpOut implements SpeakerOut {
                     catch (Exception e) { nextUrl = ""; nextRelay = ""; }   /* not supported: the page plays it when this one ends */
                 }
             } catch (Exception e) { Log.w(TAG, "load " + e); if (t == tok) st = "error"; }
+            cmdAt = System.currentTimeMillis();
+        }
+
+        private void asked(String w) { boolean play = Asked.PLAY.equals(w); wantPause = !play; held = !play; playingAt = 0; if (play) quietSince = 0; Log.i(TAG, "asked at the speaker: " + w); Asked.did(w); }
+
+        /** what the speaker did by itself since the last look; true = our sound is over there (stopped, or something else plays) */
+        private boolean asks(String ts, String track, String was, long now) {
+            if (starting || now - cmdAt < 1500) return false;
+            boolean ours = track.isEmpty() || track.equals(curRelay) || track.equals(nextRelay), on = "playing".equals(st);
+            if (on && !ours && playingAt > 0) { taken = true; asked(Asked.STOP); st = "paused"; return true; }
+            if (!ours) return false;
+            if (on && "PAUSED_PLAYBACK".equals(ts) && !wantPause) asked(Asked.PAUSE);
+            else if ("paused".equals(st) && "paused".equals(was) && "PLAYING".equals(ts) && wantPause) asked(Asked.PLAY);
+            /* stopped in the middle, not at its end */
+            else if (("STOPPED".equals(ts) || "NO_MEDIA_PRESENT".equals(ts)) && (on || "paused".equals(st)) && dur > 0 && pos < dur - 4
+                     && (!on || (playingAt > 0 && pos + (now - posAt) / 1000.0 < dur - 4))) { asked(Asked.STOP); st = "paused"; return true; }
+            return false;
         }
 
         /* starts from a point: many speakers ignore a Seek until the sound is actually playing, so wait for that, then
@@ -441,17 +466,20 @@ class UpnpOut implements SpeakerOut {
                 try { Thread.sleep(500); } catch (InterruptedException ignored) { }
                 Dev d = dev;
                 if (d == null || !alive) { if (System.currentTimeMillis() - posAt > 20000 && "connecting".equals(st)) break; continue; }
-                long now = System.currentTimeMillis();
+                long now = System.currentTimeMillis(), cmd0 = cmdAt;
                 try {
                     String ts = soap(d.avt, d.avtType, "GetTransportInfo", "InstanceID", "0").get("CurrentTransportState");
                     Map<String, String> pi = soap(d.avt, d.avtType, "GetPositionInfo", "InstanceID", "0");
                     fails = 0;
+                    if (cmd0 != cmdAt) continue;   /* we asked for something while it answered: look again */
                     String track = pi.get("TrackURI"); if (track == null) track = "";
                     if (!track.isEmpty() && !nextRelay.isEmpty() && track.equals(nextRelay) && !rTrack.equals(nextRelay)) {
                         /* the speaker moved on to the queued next sound: the page's sound has ended */
                         if (!"connecting".equals(st)) st = "ended";
                         lastRel = -1;
                     }
+                    if (asks(ts, track, rs, now)) break;
+                    if (!"PLAYING".equals(ts)) playingAt = 0; else if (playingAt == 0) playingAt = now;
                     rTrack = track;
                     if ("PLAYING".equals(ts)) rs = "playing";
                     else if ("TRANSITIONING".equals(ts)) { if (!"playing".equals(rs)) rs = "buffering"; }
@@ -472,7 +500,7 @@ class UpnpOut implements SpeakerOut {
                     if (++fails >= 4) { Log.w(TAG, "lost " + e); if (!"ended".equals(st)) st = "error"; break; }
                 }
                 boolean busy = "playing".equals(st) || "buffering".equals(st) || "connecting".equals(st);
-                if (busy) quietSince = 0; else if (quietSince == 0) quietSince = now; else if (now - quietSince > 30000) break;
+                if (busy) quietSince = 0; else if (quietSince == 0) quietSince = now; else if (now - quietSince > (held ? 10 * 60000 : 30000)) break;   /* paused by a person: ours a while longer, so Play there carries on */
             }
             alive = false;
             if (conn == this) conn = null;
@@ -484,7 +512,7 @@ class UpnpOut implements SpeakerOut {
             final Dev d = dev; final int b = before;
             if (d == null) return;
             new Thread(() -> {
-                try { soap(d.avt, d.avtType, "Stop", "InstanceID", "0"); } catch (Exception ignored) { }
+                if (!taken) try { soap(d.avt, d.avtType, "Stop", "InstanceID", "0"); } catch (Exception ignored) { }
                 if (b >= 0 && d.rc != null) try { soap(d.rc, d.rcType, "SetVolume", "InstanceID", "0", "Channel", "Master", "DesiredVolume", String.valueOf(b)); } catch (Exception ignored) { }
             }, "upnp-close").start();
         }

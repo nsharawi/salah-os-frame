@@ -80,6 +80,11 @@ public class MainActivity extends Activity {
     /* what draws the display (Engine: Android's WebView, or GeckoView in the MWE build) */
     private Engine engine;
     private View web;
+    /** a person paused or played on at a Bluetooth speaker (BtOut): the page does it (js/cast.js PFCast.asked) */
+    void askedAtSpeaker(String what) {
+        try { if (engine != null) engine.eval("window.PFCast&&PFCast.asked&&PFCast.asked('" + ("play".equals(what) ? "play" : "pause") + "')", null); } catch (Throwable ignored) { }
+    }
+
     /* the display's engine, for HostControl.snapshot() */
     Engine mainEngine() { return engine; }
     private HostControl host;

@@ -207,7 +207,8 @@ public class HostControl {
     /* It also starts at full brightness (Dean, 25 Dec 2026: a reset display came up at Android's own level, about
        half). Kept from then on like any brightness the owner sets; a reset clears it, so it starts full again. */
     void firstBrightness() {
-        if (!prefs.contains("brightness")) prefs.edit().putInt("brightness", 100).apply();
+        /* 10 is the night screen's level: a display waiting for its first setup is never left at it */
+        if (!prefs.contains("brightness") || !netDone() && prefs.getInt("brightness", 100) <= 10) prefs.edit().putInt("brightness", 100).apply();
     }
 
     private void applyVolume(int pct) {
@@ -228,9 +229,13 @@ public class HostControl {
         return "{\"volume\":" + vol + ",\"brightness\":" + prefs.getInt("brightness", 100) + "}";
     }
 
+    /* While a reset runs, the page is still up for some seconds without its own marks: at night it turned the night screen
+       on and saved its 10%, so the reset display came up dim (bench MWE, 25 Dec 2026). */
+    private volatile boolean resetting = false;
+
     @JavascriptInterface
     public void setBrightness(int pct) {
-        if (!trusted) return;
+        if (!trusted || resetting) return;
         pct = Math.max(5, Math.min(100, pct));
         prefs.edit().putInt("brightness", pct).apply();
         applyBrightness(pct);
@@ -748,6 +753,7 @@ public class HostControl {
     @JavascriptInterface
     public void resetFrame() {
         if (!local && !trusted) return;
+        resetting = true;
         new Thread(new Runnable() {
             @Override public void run() {
                 /* "Resetting…" from the first moment until the frame restarts */
@@ -792,6 +798,7 @@ public class HostControl {
                     String r = fireShell("reboot");
                     if (r != null && !r.startsWith("error")) return;
                 } catch (Throwable t) { Log.w(TAG, "reset: restart: " + t); }
+                resetting = false;
                 act.hideRestarting();
                 act.resetWeb();
             }

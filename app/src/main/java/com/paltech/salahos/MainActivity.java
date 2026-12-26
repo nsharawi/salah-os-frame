@@ -377,6 +377,8 @@ public class MainActivity extends Activity {
             android.content.SharedPreferences fp = getSharedPreferences("frame", MODE_PRIVATE);
             long code = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
             long had = fp.getLong("synced_code", 0);
+            /* a new or reset frame has no settings at the old address to hand over */
+            if (had == 0) fp.edit().putBoolean(MOVED, true).apply();
             if (had != code) {
                 fp.edit().putLong("synced_code", code).commit();
                 /* After an update (not the first install) the whole frame restarts once, the way a phone
@@ -439,11 +441,13 @@ public class MainActivity extends Activity {
             }
             /* A page out of this app is real whatever the site did; loadFailed only tells us
                the site's own address came back as a failure. */
-            @Override public void visible(String url) { if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) showPage(); }
+            @Override public void visible(String url) { if (!loadFailed || (url != null && url.startsWith("file:///android_asset/"))) { uncover(); showPage(); } }
             @Override public void finished(String url) { pageFinished(url); }
             @Override public void failed() {
+                /* the browser's own "Webpage not available" is never seen: the page is hidden until a real one is painted */
+                if (web != null) web.setVisibility(View.INVISIBLE);
                 /* Joined but not yet through to the internet right after a start: keep the mark up and keep waiting. */
-                if (SystemClock.elapsedRealtime() < bootWaitUntil) { if (!netWaiting) waitForNetwork(bootWaitUntil); return; }
+                if (SystemClock.elapsedRealtime() < bootWaitUntil) { loadFailed = true; if (!netWaiting) waitForNetwork(bootWaitUntil); return; }
                 goOffline();
             }
             @Override public void gone() { ui.post(new Runnable() { @Override public void run() { recreate(); } }); }
@@ -537,6 +541,7 @@ public class MainActivity extends Activity {
 
     private void pageFinished(String url) {
         if (url != null && url.startsWith("https://") && !loadFailed) {
+            uncover();
             offline = false;
             /* The site came up, so this frame has a working network: from now on a start without
                one is "the Wi-Fi is still rejoining", not "never set up". Joining through the frame's
@@ -558,6 +563,8 @@ public class MainActivity extends Activity {
         }
         showPage();
     }
+
+    private void uncover() { if (web != null && web.getVisibility() != View.VISIBLE) web.setVisibility(View.VISIBLE); }
 
     private void waitForNetwork(final long until) {
         netWaiting = true;
@@ -606,7 +613,7 @@ public class MainActivity extends Activity {
                         if (web == null || isFinishing()) { homing = false; return; }
                         long waited = SystemClock.elapsedRealtime() - from;
                         if (usable() || (hasNetwork() && waited > 6000)) { homing = false; loadFailed = false; engine.load(homeUrl()); }
-                        else if (waited > 15000) homing = false;
+                        else if (waited > 15000) { homing = false; if (offline) ui.postDelayed(retry, RETRY_MS); }
                         else ui.postDelayed(this, 400);
                     }
                 });
@@ -842,12 +849,9 @@ public class MainActivity extends Activity {
         handoff = true;
         host.note("joined", "a network from the phone over Bluetooth");
         ui.postDelayed(BleSetup::stop, 4000);   /* time for the phone to read "joined" and the pair code */
-        ui.post(new Runnable() {
-            @Override public void run() {
-                loadFailed = false;
-                if (engine != null) engine.load(homeUrl());
-            }
-        });
+        /* joined comes a second or two before the internet does: asking for the site at once showed the browser's error
+           page for a moment (bench MWE, 25 Dec 2026). The screen says Connected meanwhile. */
+        tryHome();
     }
 
     /** The phone sent a network and the frame joined it: try the site again straight away. */

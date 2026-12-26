@@ -428,6 +428,7 @@ public class MainActivity extends Activity {
 
         host = new HostControl(this);
         host.firstVolume();
+        host.firstBrightness();
         host.applySaved();
         tech = new Tech(this);
         selfTest = new SelfTest(this);

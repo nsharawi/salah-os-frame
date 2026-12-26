@@ -204,6 +204,12 @@ public class HostControl {
         prefs.edit().putBoolean("vol_done", true).apply();
     }
 
+    /* It also starts at full brightness (Dean, 25 Dec 2026: a reset display came up at Android's own level, about
+       half). Kept from then on like any brightness the owner sets; a reset clears it, so it starts full again. */
+    void firstBrightness() {
+        if (!prefs.contains("brightness")) prefs.edit().putInt("brightness", 100).apply();
+    }
+
     private void applyVolume(int pct) {
         AudioManager am = audio();
         int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
@@ -219,7 +225,7 @@ public class HostControl {
         AudioManager am = audio();
         int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         int vol = Math.round(100f * am.getStreamVolume(AudioManager.STREAM_MUSIC) / max);
-        return "{\"volume\":" + vol + ",\"brightness\":" + prefs.getInt("brightness", 70) + "}";
+        return "{\"volume\":" + vol + ",\"brightness\":" + prefs.getInt("brightness", 100) + "}";
     }
 
     @JavascriptInterface
@@ -238,7 +244,7 @@ public class HostControl {
     }
 
     /** Back to the frame's own brightness (after the remote's screen cover). */
-    void restoreBrightness() { applyBrightness(prefs.getInt("brightness", 70)); }
+    void restoreBrightness() { applyBrightness(prefs.getInt("brightness", 100)); }
 
     /** Restart ("reboot") or Power off ("shutdown"), asked from a paired phone (RemoteServer checks the phone's key). */
     void powerFromRemote(String what) {

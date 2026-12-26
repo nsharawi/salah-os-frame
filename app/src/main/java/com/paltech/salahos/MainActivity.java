@@ -630,7 +630,33 @@ public class MainActivity extends Activity {
     private android.widget.ImageView held;
     private void goSite() {
         if (!handoff || held != null || !shown) { engine.load(homeUrl()); return; }
-        engine.capture(root.getWidth(), root.getHeight(), b -> {
+        calm = false;
+        goWhenCalm(SystemClock.elapsedRealtime());
+    }
+
+    /** "Connected to Wi-Fi" is on the screen and at rest first (offline.html salahCalm), 9 s at most: the picture was once
+        taken while the words before it were still moving (bench MWE, 26 Dec 2026). */
+    private boolean calm;
+    private boolean going;
+    private void goWhenCalm(final long from) {
+        if (going) return;
+        going = true;
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (web == null || isFinishing()) { going = false; return; }
+                if (calm || SystemClock.elapsedRealtime() - from > 9000) { going = false; if (calm) holdAndGo(); else engine.load(homeUrl()); return; }
+                try { engine.eval("!!(window.salahCalm&&salahCalm())", v -> { if ("true".equals(v)) calm = true; }); } catch (Throwable ignored) { }
+                ui.postDelayed(this, 250);
+            }
+        });
+    }
+
+    /** What the panel really shows (PixelCopy), not a second drawing of the page, which came out distorted. */
+    private void holdAndGo() {
+        final android.graphics.Bitmap pic = android.graphics.Bitmap.createBitmap(root.getWidth(), root.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+        final int[] at = new int[2];
+        root.getLocationInWindow(at);
+        final java.util.function.Consumer<android.graphics.Bitmap> go = b -> {
             if (web == null || isFinishing()) return;
             if (b != null) {
                 held = new android.widget.ImageView(this);
@@ -641,7 +667,11 @@ public class MainActivity extends Activity {
             textSince = 0; siteStarted = false;
             engine.load(homeUrl());
             if (held != null) letGo(SystemClock.elapsedRealtime());
-        });
+        };
+        try {
+            android.view.PixelCopy.request(getWindow(), new android.graphics.Rect(at[0], at[1], at[0] + pic.getWidth(), at[1] + pic.getHeight()), pic,
+                    r -> go.accept(r == android.view.PixelCopy.SUCCESS ? pic : null), ui);
+        } catch (Throwable t) { go.accept(null); }
     }
 
     private void letGo(final long from) {

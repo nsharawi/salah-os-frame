@@ -331,6 +331,8 @@ public class MainActivity extends Activity {
     private android.webkit.WebView intro;
     private boolean introLoaded;
     private boolean walking;
+    /** Until the opening is off the page: the page plays no sound under it (HostControl.opening). */
+    volatile boolean opening = true;
     private boolean shown;      /* the page has been faded up; it is not done twice */
     private Drawable mark;      /* the window's backing, the mark on black */
     private long startedAt;
@@ -745,6 +747,7 @@ public class MainActivity extends Activity {
                 root.removeView(intro);
                 intro.destroy();
                 intro = null;
+                opening = false;
                 getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
             }
         }, INTRO_MS);
@@ -774,6 +777,7 @@ public class MainActivity extends Activity {
                         root.setBackgroundColor(PAGE_BG);
                         getWindow().setBackgroundDrawable(new ColorDrawable(PAGE_BG));
                         mark = null;
+                        opening = false;
                     }
                 }).start();
             }

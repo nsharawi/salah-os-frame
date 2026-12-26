@@ -735,6 +735,10 @@ public class HostControl {
         }).start();
     }
 
+    /** True while the arch, or the fade from it, still covers the page. */
+    @JavascriptInterface
+    public boolean opening() { return act.opening; }
+
     /** Whether the frame runs its own Wi-Fi by asking Android, with nothing else needing to be set up. */
     @JavascriptInterface
     public boolean wifiOwned() { return FrameWifi.isOwner(act); }

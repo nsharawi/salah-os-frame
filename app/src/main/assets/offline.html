@@ -622,7 +622,7 @@ svg.ms, svg.ms path { fill: currentColor !important; stroke: none !important; }
     var el = e.target; if (!el || el.tagName !== 'INPUT' || !F || !F.kbMode) return;
     try { F.kbMode(el.type === 'password' || el.id === 'pin' ? 'password' : '', el.id === 'pin' ? t('Connect') : '', matchMedia('(prefers-color-scheme: dark)').matches ? 1 : 0); } catch (x) { }
   }, true);
-  var OWNED = false, TICK = 0, FROMHOT = false, BLE = false, MATCHED = 0, CHIMED = {}, JOINED = false;   /* phone setup: set before the first screen can call begin() */
+  var OWNED = false, TICK = 0, FROMHOT = false, BLE = false, MATCHED = 0, CHIMED = {}, JOINED = false, SC = { k: '', at: 0, hold: 0 };   /* phone setup: set before the first screen can call begin() */
   /* Up here because a frame that already knows its language goes straight to the list, before
      the rest of this file has been read. */
   var NET = { list: [], open: null, busy: false, note: '', bad: false };
@@ -1102,24 +1102,38 @@ svg.ms, svg.ms path { fill: currentColor !important; stroke: none !important; }
       });
     } catch (e) { }
   }
+  /* One thing at a time (Dean, 25 Dec 2026: setup from the phone was "snap, snap, snap"): each message stays long enough to be
+     read before the next one takes its place. When the phone is quicker, the newest one follows; nothing is queued.
+     True: this message may show now (or is on the screen already). */
+  function scene(k, hold) {
+    if (k === SC.k) return true;
+    if (Date.now() - SC.at < SC.hold) return false;
+    if (SC.k && !/^qr|^code/.test(k)) { var w = document.querySelector('#wait .wzl');
+      if (w && w.animate && !matchMedia('(prefers-reduced-motion:reduce)').matches) w.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.05,.7,.1,1)' }); }
+    SC = { k: k, at: Date.now(), hold: hold }; return true;
+  }
+  /* the opening (the arch) still covers this page: no sound under it (Dean, 25 Dec 2026) */
+  function covered() { try { return !!(F && F.opening && F.opening()); } catch (e) { return false; } }
   function bleTick() {
     if (!F || !F.bleBegin) return false;
     if (!BLE) { BLE = true; try { F.bleBegin(); } catch (e) { } }
     var b; try { b = JSON.parse(F.bleInfo()); } catch (e) { return false; }
     if (!b.on) return false;
     /* Dean's setup spec (Dec 2026): the frame mirrors each step on the phone, one calm screen at a time. */
-    if (b.state === 'joined') { JOINED = true;
+    if (b.state === 'joined') { JOINED = true; if (!scene('joined', 3000)) return true;
       bstage('Connected to Wi-Fi', t('Finish choosing your masjid and how it looks and sounds on your phone.'), 'tick'); return true;
     }
-    if (b.state === 'joining') { bstage(t('Connecting to') + ' ' + (b.joining || '') + '…', t('This takes a few seconds.'), 'spin'); return true; }
+    if (b.state === 'joining') { if (!scene('joining' + b.joining, 2500)) return true; bstage(t('Connecting to') + ' ' + (b.joining || '') + '…', t('This takes a few seconds.'), 'spin'); return true; }
     if (b.phone && b.unlocked) {
-      if (!MATCHED) { MATCHED = Date.now(); chime(2); }
-      if (Date.now() - MATCHED < 2500) { bstage('Paired with your phone', t('Next, choose your Wi-Fi on your phone.'), 'tick'); return true; }
+      if (!MATCHED) { if (!scene('paired', 3000)) return true; MATCHED = Date.now(); chime(2); }
+      if (Date.now() - MATCHED < 3000) { bstage('Paired with your phone', t('Next, choose your Wi-Fi on your phone.'), 'tick'); return true; }
+      if (!scene(b.lastFail ? 'fail' + b.lastFail : b.picked ? 'pw' + b.picked : 'list', 2000)) return true;
       if (b.lastFail) { bstage(t('Couldn’t connect to') + ' ' + b.lastFail, t('Check your phone to re-enter the Wi-Fi password.'), 'errc'); return true; }
       if (b.picked) { bstage('Waiting for Wi-Fi password…', b.picked, 'emblem', true); return true; }
       bstage('Choose a Wi-Fi network on your phone', t('The networks this device can see are on your phone.'), 'emblem'); return true;
     }
     MATCHED = 0;
+    if (!scene(b.phone && b.comparing && b.code ? 'code' : 'qr', 0)) return true;
     if (b.phone && b.comparing && b.code) {
       showCode(b.code);
       shownCode = '';
@@ -1144,7 +1158,7 @@ svg.ms, svg.ms path { fill: currentColor !important; stroke: none !important; }
     /* the phone apps open this address only (their link filter), so a test copy shows the same one */
     var url = 'https://app.salahos.com/ble' + (lang === 'ar' ? '?hl=ar' : '') + (b.fp ? '#k=' + b.fp + (b.tag ? '&n=' + b.tag : '') : '');
     if (id('bqr').getAttribute('data-u') !== url && window.SalahQR) { id('bqr').innerHTML = SalahQR.svg(url); id('bqr').setAttribute('data-u', url); }
-    if (!CHIMED.hello) { CHIMED.hello = 1; chime(1); }
+    if (!CHIMED.hello && !covered()) { CHIMED.hello = 1; chime(1); }
     /* a phone has found the frame: the QR card pulses once to say so */
     if (b.phone && !CHIMED.seen) { CHIMED.seen = 1; var qc = id('bbox').querySelector('.qrcard'); qc.classList.remove('ping'); void qc.offsetWidth; qc.classList.add('ping'); }
     if (!b.phone) CHIMED.seen = 0;

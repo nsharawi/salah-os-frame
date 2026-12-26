@@ -1315,6 +1315,10 @@ public class HostControl {
      */
     boolean netDone() { return prefs.getBoolean("net_done", false); }
 
+    /** Set up before: off its network now, it is an outage, not a first run. */
+    @JavascriptInterface
+    public boolean netKnown() { return local && netDone(); }
+
     /**
      * The code for the setup session this frame and the buyer's phone will share.
      *

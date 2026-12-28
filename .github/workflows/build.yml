@@ -1,0 +1,66 @@
+name: Build
+# This repository is public, and so are its logs. Nothing here may print source code or keys:
+#  - started by hand only, never by a pull request;
+#  - the keys are in the "signing" environment, open to the main branch alone;
+#  - no artifacts, no caches, and the build's own output is never shown (only passed or failed).
+# To see why a build fails, run "Check build" in the private code repository.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: 'Branch of the code', default: 'main', required: true }
+      live: { description: 'Publish to every device (main only). Off = test copy on apk-test', type: boolean, default: false }
+      web: { description: 'Test copy only: the web test build it opens (empty = the branch name, live = the live site)', default: '' }
+permissions:
+  contents: write
+concurrency:
+  group: build
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: signing
+    env:
+      REF: ${{ inputs.ref }}
+      LIVE: ${{ inputs.live }}
+      WEBIN: ${{ inputs.web }}
+    steps:
+      - name: Check the request
+        run: |
+          [[ "$REF" =~ ^[A-Za-z0-9._/-]{1,80}$ && "$WEBIN" =~ ^[A-Za-z0-9._/-]{0,80}$ ]] || { echo "Not a valid name"; exit 1; }
+          [ "$LIVE" != true ] || [ "$REF" = main ] || { echo "Only main goes to every device"; exit 1; }
+      - uses: actions/checkout@v4
+        with: { path: pub, fetch-depth: 1 }
+      - uses: actions/checkout@v4
+        with:
+          repository: nsharawi/${{ vars.CODE_REPO }}
+          ref: refs/heads/${{ inputs.ref }}
+          ssh-key: ${{ secrets.CODE_READ_KEY }}
+          persist-credentials: false
+          path: code
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7', cache-disabled: true, add-job-summary: never }
+      - name: Build and sign
+        working-directory: code
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] || { echo "The signing key is missing"; exit 1; }
+          export KS_FILE="$RUNNER_TEMP/k.jks" KS_PASS="$KEYSTORE_PASS"
+          echo "$KEYSTORE_B64" | base64 -d > "$KS_FILE"
+          WEB=""; [ "$REF" = main ] || WEB="${WEBIN:-$REF}"; [ "$WEB" = live ] && WEB=""
+          # run numbers start again here, so both numbers start above every build made before the move
+          N=$((400 + GITHUB_RUN_NUMBER))
+          echo "N=$N" >> "$GITHUB_ENV"
+          if gradle :app:assembleDebug --no-daemon -PvCode=$((100 + N)) -PvName=1.0.$N -Pweb="$WEB" > "$RUNNER_TEMP/build.log" 2>&1
+          then echo "Build passed: 1.0.$N"; R=0
+          else echo "Build failed. Run Check build in the code repository to see why."; R=1; fi
+          rm -f "$KS_FILE" "$RUNNER_TEMP/build.log"
+          exit $R
+      - name: Publish
+        working-directory: pub
+        run: bash .github/publish.sh "$GITHUB_WORKSPACE/code"

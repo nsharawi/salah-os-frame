@@ -56,9 +56,15 @@ jobs:
           # run numbers start again here, so both numbers start above every build made before the move
           N=$((400 + GITHUB_RUN_NUMBER))
           echo "N=$N" >> "$GITHUB_ENV"
-          if gradle :app:assembleDebug --no-daemon -PvCode=$((100 + N)) -PvName=1.0.$N -Pweb="$WEB" > "$RUNNER_TEMP/build.log" 2>&1
-          then echo "Build passed: 1.0.$N"; R=0
-          else echo "Build failed. Run Check build in the code repository to see why."; R=1; fi
+          # the log stays off this public page: it can show lines of the code. A download that failed is tried once more
+          DL='Could not (GET|HEAD|resolve|download)|timed out|Connection (reset|refused)|status code 5'
+          for TRY in 1 2; do
+            if gradle :app:assembleDebug --no-daemon -PvCode=$((100 + N)) -PvName=1.0.$N -Pweb="$WEB" > "$RUNNER_TEMP/build.log" 2>&1
+            then echo "Build passed: 1.0.$N"; R=0; break; fi
+            R=1
+            if grep -qE "$DL" "$RUNNER_TEMP/build.log"; then echo "Try $TRY: a build tool could not be downloaded, not a fault in the code"; sleep 15
+            else echo "Build failed. Run Check build in the code repository to see why."; break; fi
+          done
           rm -f "$KS_FILE" "$RUNNER_TEMP/build.log"
           exit $R
       - name: Publish
